@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Brand, Button, Card, Field, LinkText, Notice, Screen } from '../../components/ui';
 import { APP_TAGLINE, colors } from '../../config';
 import { useAuth } from '../../context/AuthProvider';
+import { readPendingInvite } from '../../lib/invites';
 
 export default function SignIn() {
   const router = useRouter();
@@ -12,6 +13,11 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [invited, setInvited] = useState(false);
+
+  useEffect(() => {
+    void readPendingInvite().then((t) => setInvited(!!t));
+  }, []);
 
   async function submit() {
     setError('');
@@ -43,6 +49,10 @@ export default function SignIn() {
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4, marginBottom: 18 }}>
           Sign in to see your family's shopping list.
         </Text>
+        <Notice
+          kind="info"
+          text={invited ? "You've been invited to a family. Use the email address the invitation was sent to." : ''}
+        />
         <Notice kind="error" text={error} />
         <Field
           label="Email"

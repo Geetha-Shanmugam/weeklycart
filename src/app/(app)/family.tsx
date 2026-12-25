@@ -1,0 +1,222 @@
+import { useState } from 'react';
+import { Linking, Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { useFeedback } from '../../components/Feedback';
+import { Button, Chips, Field, Notice, Page, PageHead, Panel, Sheet, SmallButton } from '../../components/ui';
+import { colors } from '../../config';
+import { useAuth } from '../../context/AuthProvider';
+import { useData } from '../../context/DataProvider';
+import { inviteMessage } from '../../lib/invites';
+import type { Invite, Member, Store } from '../../lib/types';
+
+const countLabel = (n: number) => `${n} ${n === 1 ? 'product' : 'products'}`;
+
+export default function FamilyScreen() {
+  const { session, signOut } = useAuth();
+  const { toast, confirm } = useFeedback();
+  const {
+    userId, family, families, switchFamily, members, invites, stores, products, createInvite, deleteInvite, removeMember,
+    deleteStore,
+  } = useData();
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [addingStore, setAddingStore] = useState(false);
+  if (!family) return null;
+
+  async function invite() {
+    setError('');
+    const e = email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(e)) return setError('Enter a valid email address.');
+    if (e === session?.user.email?.toLowerCase()) return setError('That is your own email address.');
+    setBusy(true);
+    const created = await createInvite(e);
+    setBusy(false);
+    if (!created) return;
+    setEmail('');
+    toast('Invitation ready. Share the link below.');
+  }
+
+  async function shareLink(i: Invite) {
+    const message = inviteMessage(family!.name, i.email, i.token);
+    try {
+      if (Platform.OS === 'web') {
+        await navigator.clipboard.writeText(message);
+        toast('Invitation copied');
+      } else await Share.share({ message });
+    } catch {
+      toast('Could not copy the invitation');
+    }
+  }
+
+  const whatsApp = (i: Invite) =>
+    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(inviteMessage(family!.name, i.email, i.token))}`).catch(() =>
+      toast('Could not open WhatsApp'),
+    );
+
+  async function remove(m: Member) {
+    const me = m.user_id === userId;
+    const ok = await confirm({
+      title: me ? `Leave ${family!.name}?` : `Remove ${m.display_name}?`,
+      message: me
+        ? 'You will no longer see this family’s lists. You need a new invitation to come back.'
+        : 'They will no longer see or change this family’s lists.',
+      action: me ? 'Leave family' : 'Remove',
+    });
+    if (ok) await removeMember(m);
+  }
+
+  async function removeStore(s: Store) {
+    const count = products.filter((p) => p.store_id === s.id).length;
+    if (count) return toast(`Delete the ${countLabel(count)} in ${s.name} first`);
+    if (await confirm({ title: `Delete ${s.name}?`, message: 'Past shopping history is kept.', action: 'Delete' }))
+      await deleteStore(s);
+  }
+
+  return (
+    <Page>
+      <PageHead title="Family & settings" subtitle="Manage your shopping space and family access." />
+
+      {families.length > 1 && (
+        <Panel>
+          <Text style={styles.title}>Your families</Text>
+          <Text style={[styles.muted, { marginBottom: 10 }]}>Choose whose lists you see.</Text>
+          <Chips wrap options={families.map((f) => ({ value: f.id, label: f.name }))} value={family.id} onChange={switchFamily} />
+        </Panel>
+      )}
+
+      <Panel>
+        <Text style={styles.title}>Members of {family.name}</Text>
+        {members.map((m) => (
+          <View key={m.user_id} style={styles.row}>
+            <Text style={styles.rowText}>
+              {m.display_name}
+              {m.user_id === userId ? ' (you)' : ''} <Text style={styles.muted}>· {m.role === 'owner' ? 'Owner' : 'Member'}</Text>
+            </Text>
+            {m.user_id === userId
+              ? family.role === 'member' && <SmallButton title="Leave" danger onPress={() => void remove(m)} />
+              : family.role === 'owner' && (
+                  <SmallButton title="Remove" label={`Remove ${m.display_name}`} danger onPress={() => void remove(m)} />
+                )}
+          </View>
+        ))}
+      </Panel>
+
+      <Panel>
+        <Text style={styles.title}>Invite your family</Text>
+        <Text style={[styles.muted, { marginBottom: 12 }]}>
+          Enter their email, then send them the link yourself. It works only for that email address, for 14 days.
+        </Text>
+        <Notice kind="error" text={error} />
+        <Field
+          label="Family member email"
+          value={email}
+          onChangeText={setEmail}
+          keyboardType="email-address"
+          placeholder="name@example.com"
+          onSubmitEditing={() => void invite()}
+        />
+        <Button title="Create invitation" onPress={() => void invite()} loading={busy} />
+        {invites.map((i) => {
+          const expired = new Date(i.expires_at) <= new Date();
+          return (
+            <View key={i.id} style={[styles.row, { flexWrap: 'wrap', marginTop: 6 }]}>
+              <Text style={[styles.rowText, { minWidth: 160 }]}>
+                {i.email} <Text style={styles.muted}>· {expired ? 'Expired' : 'Waiting to join'}</Text>
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {!expired && (
+                  <>
+                    <SmallButton title="WhatsApp" label={`Send ${i.email} the link on WhatsApp`} onPress={() => void whatsApp(i)} />
+                    <SmallButton
+                      title={Platform.OS === 'web' ? 'Copy' : 'Share'}
+                      label={`Copy the invitation for ${i.email}`}
+                      onPress={() => void shareLink(i)}
+                    />
+                  </>
+                )}
+                <SmallButton title="✕" label={`Cancel the invitation for ${i.email}`} danger onPress={() => void deleteInvite(i)} />
+              </View>
+            </View>
+          );
+        })}
+      </Panel>
+
+      <Panel>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={styles.title}>My grocery stores</Text>
+          <SmallButton title="＋ Add store" onPress={() => setAddingStore(true)} />
+        </View>
+        {stores.map((s) => (
+          <View key={s.id} style={styles.row}>
+            <Text style={styles.rowText}>
+              {s.name} <Text style={styles.muted}>· {countLabel(products.filter((p) => p.store_id === s.id).length)}</Text>
+            </Text>
+            <SmallButton title="Delete" label={`Delete store ${s.name}`} danger onPress={() => void removeStore(s)} />
+          </View>
+        ))}
+        {!stores.length && <Text style={styles.muted}>No stores yet.</Text>}
+      </Panel>
+
+      <Panel>
+        <Text style={styles.title}>Account</Text>
+        <Text style={[styles.muted, { marginBottom: 12 }]}>{session?.user.email}</Text>
+        <Button title="Sign out" variant="danger" onPress={() => void signOut()} />
+      </Panel>
+
+      {addingStore && <AddStore onClose={() => setAddingStore(false)} />}
+    </Page>
+  );
+}
+
+function AddStore({ onClose }: { onClose: () => void }) {
+  const { stores, addStore } = useData();
+  const { toast } = useFeedback();
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setError('');
+    const n = name.trim().toLowerCase();
+    if (!n) return;
+    if (stores.some((s) => s.name.toLowerCase() === n)) return setError('This store already exists.');
+    setBusy(true);
+    const store = await addStore(name);
+    setBusy(false);
+    if (!store) return setError('Could not add the store. Please try again.');
+    toast('Store added');
+    onClose();
+  }
+
+  return (
+    <Sheet title="Add a grocery store" onClose={onClose}>
+      <Notice kind="error" text={error} />
+      <Field
+        label="Store name"
+        value={name}
+        onChangeText={setName}
+        autoCapitalize="words"
+        placeholder="e.g. Walmart"
+        autoFocus
+        onSubmitEditing={() => void save()}
+      />
+      <Button title="Add store" onPress={() => void save()} loading={busy} disabled={!name.trim()} />
+      <View style={{ height: 6 }} />
+      <Button title="Cancel" variant="light" onPress={onClose} />
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: { fontSize: 15, fontWeight: '700', color: colors.text },
+  muted: { color: colors.muted, fontSize: 12, marginTop: 4, fontWeight: '400' },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#edf0e9',
+  },
+  rowText: { flex: 1, fontSize: 14, color: colors.text },
+});

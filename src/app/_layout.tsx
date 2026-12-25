@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
+import { FeedbackProvider } from '../components/Feedback';
 import { colors } from '../config';
 import { AuthProvider, useAuth } from '../context/AuthProvider';
 
@@ -26,6 +27,7 @@ function RootStack() {
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
+      <Stack.Screen name="join" />
     </Stack>
   );
 }
@@ -34,7 +36,9 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <StatusBar style="dark" />
-      <RootStack />
+      <FeedbackProvider>
+        <RootStack />
+      </FeedbackProvider>
     </AuthProvider>
   );
 }
