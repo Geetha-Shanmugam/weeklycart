@@ -22,6 +22,7 @@ export default function FamilyScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [addingStore, setAddingStore] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [categoryForm, setCategoryForm] = useState<Category | 'new' | null>(null);
   if (!family) return null;
 
@@ -39,7 +40,7 @@ export default function FamilyScreen() {
   }
 
   async function shareLink(i: Invite) {
-    const message = inviteMessage(family!.name, i.email, i.token);
+    const message = inviteMessage(family!.title, i.email, i.token);
     try {
       if (Platform.OS === 'web') {
         await navigator.clipboard.writeText(message);
@@ -51,14 +52,14 @@ export default function FamilyScreen() {
   }
 
   const whatsApp = (i: Invite) =>
-    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(inviteMessage(family!.name, i.email, i.token))}`).catch(() =>
+    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(inviteMessage(family!.title, i.email, i.token))}`).catch(() =>
       toast('Could not open WhatsApp'),
     );
 
   async function remove(m: Member) {
     const me = m.user_id === userId;
     const ok = await confirm({
-      title: me ? `Leave ${family!.name}?` : `Remove ${m.display_name}?`,
+      title: me ? `Leave ${family!.title}?` : `Remove ${m.display_name}?`,
       message: me
         ? 'You will no longer see this family’s lists. You need a new invitation to come back.'
         : 'They will no longer see or change this family’s lists.',
@@ -91,12 +92,17 @@ export default function FamilyScreen() {
         <Panel>
           <Text style={styles.title}>Your families</Text>
           <Text style={[styles.muted, { marginBottom: 10 }]}>Choose whose lists you see.</Text>
-          <Chips wrap options={families.map((f) => ({ value: f.id, label: f.name }))} value={family.id} onChange={switchFamily} />
+          <Chips wrap options={families.map((f) => ({ value: f.id, label: f.role === 'owner' ? `${f.title} (yours)` : f.title }))} value={family.id} onChange={switchFamily} />
         </Panel>
       )}
 
       <Panel>
-        <Text style={styles.title}>Members of {family.name}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={[styles.title, { flex: 1 }]}>Members of {family.title}</Text>
+          {family.role === 'owner' && (
+            <SmallButton title="Rename" label="Rename family" onPress={() => setRenaming(true)} />
+          )}
+        </View>
         {members.map((m) => (
           <View key={m.user_id} style={styles.row}>
             <Text style={styles.rowText}>
@@ -192,11 +198,49 @@ export default function FamilyScreen() {
         <Button title="Sign out" variant="danger" onPress={() => void signOut()} />
       </Panel>
 
+      {renaming && <RenameFamily current={family.title} onClose={() => setRenaming(false)} />}
       {addingStore && <AddStore onClose={() => setAddingStore(false)} />}
       {categoryForm && (
         <CategoryForm category={categoryForm === 'new' ? undefined : categoryForm} onClose={() => setCategoryForm(null)} />
       )}
     </Page>
+  );
+}
+
+function RenameFamily({ current, onClose }: { current: string; onClose: () => void }) {
+  const { renameFamily } = useData();
+  const { toast } = useFeedback();
+  const [name, setName] = useState(current);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    if (!name.trim()) return;
+    setError('');
+    setBusy(true);
+    const ok = await renameFamily(name);
+    setBusy(false);
+    if (!ok) return setError('Could not rename the family. Please try again.');
+    toast('Family renamed');
+    onClose();
+  }
+
+  return (
+    <Sheet title="Rename your family" onClose={onClose}>
+      <Notice kind="error" text={error} />
+      <Field
+        label="Family name"
+        value={name}
+        onChangeText={setName}
+        autoCapitalize="words"
+        maxLength={40}
+        autoFocus
+        onSubmitEditing={() => void save()}
+      />
+      <Button title="Save name" onPress={() => void save()} loading={busy} disabled={!name.trim()} />
+      <View style={{ height: 6 }} />
+      <Button title="Cancel" variant="light" onPress={onClose} />
+    </Sheet>
   );
 }
 

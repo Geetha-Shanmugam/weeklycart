@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router/tabs';
-import { ActivityIndicator, ColorValue, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ColorValue, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, Button, LinkText, Notice } from '../../components/ui';
 import { colors } from '../../config';
@@ -14,7 +14,7 @@ function Header() {
         <Brand size={21} />
         {family && (
           <Text style={styles.badge} numberOfLines={1}>
-            ◉ {family.name}
+            ◉ {family.title}
           </Text>
         )}
       </View>
@@ -29,6 +29,9 @@ const icon = (glyph: string) =>
 
 function AppTabs() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  // On wide screens keep the tabs together under the content.
+  const tabInset = Math.max(0, (width - 620) / 2);
   const { loading, loadError, refresh, family, notice, dismissNotice } = useData();
   if (loading || !family) {
     return (
@@ -63,7 +66,7 @@ function AppTabs() {
           tabBarActiveTintColor: colors.green,
           tabBarInactiveTintColor: colors.muted,
           tabBarLabelPosition: 'below-icon',
-          tabBarStyle: { backgroundColor: '#fff', borderTopColor: '#e8ece4', height: 62 + insets.bottom, paddingTop: 4 },
+          tabBarStyle: { backgroundColor: '#fff', borderTopColor: '#e8ece4', height: 62 + insets.bottom, paddingTop: 4, paddingHorizontal: tabInset },
           sceneStyle: { backgroundColor: colors.bg },
         }}>
         <Tabs.Screen name="index" options={{ title: 'This week', tabBarIcon: icon('☷') }} />

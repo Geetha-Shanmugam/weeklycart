@@ -3,7 +3,7 @@ import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFeedback } from '../components/Feedback';
-import { STARTER_GROCERIES } from '../config';
+import { DEFAULT_FAMILY_NAME, STARTER_GROCERIES } from '../config';
 import { OTHER } from '../lib/categories';
 import { weekStart } from '../lib/dates';
 import { clearPendingInvite, readPendingInvite, savePendingInvite } from '../lib/invites';
@@ -29,6 +29,7 @@ type DataState = FamilyData & {
   families: Family[];
   family: Family | null;
   switchFamily: (id: string) => void;
+  renameFamily: (name: string) => Promise<boolean>;
   refresh: () => Promise<void>;
   date: string;
   setDate: (d: string) => void;
@@ -82,7 +83,22 @@ async function loadFamilies(userId: string): Promise<Family[]> {
       .eq('user_id', userId)
       .order('created_at', { ascending: false }),
   ) as unknown as { role: Family['role']; families: { id: string; name: string } }[];
-  return rows.map((r) => ({ ...r.families, role: r.role }));
+  const owners = check(
+    await supabase
+      .from('family_members')
+      .select('family_id, user_id')
+      .eq('role', 'owner')
+      .in('family_id', rows.map((r) => r.families.id)),
+  ) as { family_id: string; user_id: string }[];
+  const profiles = check(
+    await supabase.from('profiles').select('id, display_name').in('id', owners.map((o) => o.user_id)),
+  ) as { id: string; display_name: string | null }[];
+  return rows.map(({ role, families: f }) => {
+    const ownerId = owners.find((o) => o.family_id === f.id)?.user_id;
+    const firstName = profiles.find((p) => p.id === ownerId)?.display_name?.trim().split(/\s+/)[0];
+    const title = f.name === DEFAULT_FAMILY_NAME && firstName ? `${firstName}'s family` : f.name;
+    return { ...f, title, role };
+  });
 }
 
 async function loadFamilyData(familyId: string): Promise<FamilyData> {
@@ -299,7 +315,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         subscribedBefore = true;
       });
     const appState = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void refresh();
+      if (s !== 'active') return;
+      void reloadFamilies(); // family names have no live updates
+      void refresh();
     });
     return () => {
       appState.remove();
@@ -325,6 +343,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
     },
     [refresh, toast],
+  );
+
+  const renameFamily = useCallback(
+    async (name: string) => {
+      const ok = await write(async () => {
+        check(await supabase.from('families').update({ name: name.trim() }).eq('id', familyId!));
+        return true;
+      });
+      if (ok) await reloadFamilies();
+      return !!ok;
+    },
+    [familyId, write, reloadFamilies],
   );
 
   const week = data.weeks.find((w) => w.week_start === date);
@@ -681,12 +711,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<DataState>(
     () => ({
-      ...data, userId, loading, loadError, notice, dismissNotice, families, family, switchFamily, refresh: retry, date,
+      ...data, userId, loading, loadError, notice, dismissNotice, families, family, switchFamily, renameFamily, refresh: retry, date,
       setDate, week, addToWeek, copyPreviousWeek, toggleItem, removeItem, addProduct, updateProduct, deleteProduct,
       addCategory, renameCategory, deleteCategory, saveCategoryOrder, addStarterGroceries, addStore, deleteStore, createInvite, deleteInvite, removeMember,
     }),
     [
-      data, userId, loading, loadError, notice, dismissNotice, families, family, switchFamily, retry, date, week,
+      data, userId, loading, loadError, notice, dismissNotice, families, family, switchFamily, renameFamily, retry, date, week,
       addToWeek, copyPreviousWeek, toggleItem, removeItem, addProduct, updateProduct, deleteProduct, addCategory,
       renameCategory, deleteCategory, saveCategoryOrder, addStarterGroceries, addStore,
       deleteStore, createInvite, deleteInvite, removeMember,
