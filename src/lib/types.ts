@@ -1,4 +1,5 @@
-export type Family = { id: string; name: string; role: 'owner' | 'member' };
+// `title` is the name to show: a family still on the default name is called after its owner.
+export type Family = { id: string; name: string; title: string; role: 'owner' | 'member' };
 export type Store = { id: string; name: string; category_order: string[] };
 export type Category = { id: string; name: string };
 export type Product = { id: string; store_id: string; name: string; category: string };
