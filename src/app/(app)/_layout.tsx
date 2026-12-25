@@ -1,21 +1,30 @@
+import { useRouter } from 'expo-router';
 import { Tabs } from 'expo-router/tabs';
-import { ActivityIndicator, ColorValue, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, ColorValue, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Brand, Button, LinkText, Notice } from '../../components/ui';
 import { colors } from '../../config';
 import { DataProvider, useData } from '../../context/DataProvider';
 
 function Header() {
-  const { family } = useData();
+  const { family, families } = useData();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.bar, { paddingTop: insets.top + 12 }]}>
       <View style={styles.barInner}>
         <Brand size={21} />
         {family && (
-          <Text style={styles.badge} numberOfLines={1}>
-            ◉ {family.title}
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${family.title}, change list`}
+            onPress={() => router.navigate('/family')}
+            style={{ flexShrink: 1 }}>
+            <Text style={styles.badge} numberOfLines={1}>
+              ◉ {family.title}
+              {families.length > 1 ? ' ▾' : ''}
+            </Text>
+          </Pressable>
         )}
       </View>
     </View>

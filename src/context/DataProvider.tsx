@@ -79,10 +79,10 @@ async function loadFamilies(userId: string): Promise<Family[]> {
   const rows = check(
     await supabase
       .from('family_members')
-      .select('role, created_at, families(id, name)')
+      .select('role, created_at, families(id, name, personal)')
       .eq('user_id', userId)
       .order('created_at', { ascending: false }),
-  ) as unknown as { role: Family['role']; families: { id: string; name: string } }[];
+  ) as unknown as { role: Family['role']; families: { id: string; name: string; personal: boolean } }[];
   const owners = check(
     await supabase
       .from('family_members')
@@ -95,8 +95,9 @@ async function loadFamilies(userId: string): Promise<Family[]> {
   ) as { id: string; display_name: string | null }[];
   return rows.map(({ role, families: f }) => {
     const ownerId = owners.find((o) => o.family_id === f.id)?.user_id;
-    const firstName = profiles.find((p) => p.id === ownerId)?.display_name?.trim().split(/\s+/)[0];
-    const title = f.name === DEFAULT_FAMILY_NAME && firstName ? `${firstName}'s family` : f.name;
+    const owner = profiles.find((p) => p.id === ownerId)?.display_name?.trim();
+    const ownerTitle = owner && (f.personal ? owner : `${owner} Home`);
+    const title = f.name === DEFAULT_FAMILY_NAME && ownerTitle ? ownerTitle : f.name;
     return { ...f, title, role };
   });
 }

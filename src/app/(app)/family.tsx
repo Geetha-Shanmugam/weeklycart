@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthProvider';
 import { useData } from '../../context/DataProvider';
 import { inviteMessage } from '../../lib/invites';
 import { allCategories } from '../../lib/categories';
-import type { Category, Invite, Member, Store } from '../../lib/types';
+import type { Category, Family, Invite, Member, Store } from '../../lib/types';
 
 const countLabel = (n: number) => `${n} ${n === 1 ? 'product' : 'products'}`;
 
@@ -90,73 +90,80 @@ export default function FamilyScreen() {
 
       {families.length > 1 && (
         <Panel>
-          <Text style={styles.title}>Your families</Text>
-          <Text style={[styles.muted, { marginBottom: 10 }]}>Choose whose lists you see.</Text>
-          <Chips wrap options={families.map((f) => ({ value: f.id, label: f.role === 'owner' ? `${f.title} (yours)` : f.title }))} value={family.id} onChange={switchFamily} />
+          <Text style={styles.title}>Your lists</Text>
+          <Text style={[styles.muted, { marginBottom: 10 }]}>Choose which one you want to open.</Text>
+          <Chips wrap options={families.map((f) => ({ value: f.id, label: f.personal ? `${f.title} (only you)` : f.title }))} value={family.id} onChange={switchFamily} />
         </Panel>
       )}
 
       <Panel>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <Text style={[styles.title, { flex: 1 }]}>Members of {family.title}</Text>
+          <Text style={[styles.title, { flex: 1 }]}>{family.personal ? family.title : `Members of ${family.title}`}</Text>
           {family.role === 'owner' && (
-            <SmallButton title="Rename" label="Rename family" onPress={() => setRenaming(true)} />
+            <SmallButton title="Rename" label={family.personal ? 'Rename list' : 'Rename family'} onPress={() => setRenaming(true)} />
           )}
         </View>
-        {members.map((m) => (
-          <View key={m.user_id} style={styles.row}>
-            <Text style={styles.rowText}>
-              {m.display_name}
-              {m.user_id === userId ? ' (you)' : ''} <Text style={styles.muted}>· {m.role === 'owner' ? 'Owner' : 'Member'}</Text>
-            </Text>
-            {m.user_id === userId
-              ? family.role === 'member' && <SmallButton title="Leave" danger onPress={() => void remove(m)} />
-              : family.role === 'owner' && (
-                  <SmallButton title="Remove" label={`Remove ${m.display_name}`} danger onPress={() => void remove(m)} />
-                )}
-          </View>
-        ))}
+        {family.personal ? (
+          <Text style={styles.muted}>This is your private list. Nobody else can see it.</Text>
+        ) : (
+          members.map((m) => (
+            <View key={m.user_id} style={styles.row}>
+              <Text style={styles.rowText}>
+                {m.display_name}
+                {m.user_id === userId ? ' (you)' : ''} <Text style={styles.muted}>· {m.role === 'owner' ? 'Owner' : 'Member'}</Text>
+              </Text>
+              {m.user_id === userId
+                ? family.role === 'member' && <SmallButton title="Leave" danger onPress={() => void remove(m)} />
+                : family.role === 'owner' && (
+                    <SmallButton title="Remove" label={`Remove ${m.display_name}`} danger onPress={() => void remove(m)} />
+                  )}
+            </View>
+          ))
+        )}
       </Panel>
 
-      <Panel>
-        <Text style={styles.title}>Invite your family</Text>
-        <Text style={[styles.muted, { marginBottom: 12 }]}>
-          Enter their email, then send them the link yourself. It works only for that email address, for 14 days.
-        </Text>
-        <Notice kind="error" text={error} />
-        <Field
-          label="Family member email"
-          value={email}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          placeholder="name@example.com"
-          onSubmitEditing={() => void invite()}
-        />
-        <Button title="Create invitation" onPress={() => void invite()} loading={busy} />
-        {invites.map((i) => {
-          const expired = new Date(i.expires_at) <= new Date();
-          return (
-            <View key={i.id} style={[styles.row, { flexWrap: 'wrap', marginTop: 6 }]}>
-              <Text style={[styles.rowText, { minWidth: 160 }]}>
-                {i.email} <Text style={styles.muted}>· {expired ? 'Expired' : 'Waiting to join'}</Text>
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {!expired && (
-                  <>
-                    <SmallButton title="WhatsApp" label={`Send ${i.email} the link on WhatsApp`} onPress={() => void whatsApp(i)} />
-                    <SmallButton
-                      title={Platform.OS === 'web' ? 'Copy' : 'Share'}
-                      label={`Copy the invitation for ${i.email}`}
-                      onPress={() => void shareLink(i)}
-                    />
-                  </>
-                )}
-                <SmallButton title="✕" label={`Cancel the invitation for ${i.email}`} danger onPress={() => void deleteInvite(i)} />
+      {/* Someone whose only list is private can still invite: the list then becomes shared. */}
+      {(!family.personal || families.length === 1) && (
+        <Panel>
+          <Text style={styles.title}>Invite your family</Text>
+          <Text style={[styles.muted, { marginBottom: 12 }]}>
+            Enter their email, then send them the link yourself. It works only for that email address, for 14 days.
+          </Text>
+          <Notice kind="error" text={error} />
+          <Field
+            label="Family member email"
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            placeholder="name@example.com"
+            onSubmitEditing={() => void invite()}
+          />
+          <Button title="Create invitation" onPress={() => void invite()} loading={busy} />
+          {invites.map((i) => {
+            const expired = new Date(i.expires_at) <= new Date();
+            return (
+              <View key={i.id} style={[styles.row, { flexWrap: 'wrap', marginTop: 6 }]}>
+                <Text style={[styles.rowText, { minWidth: 160 }]}>
+                  {i.email} <Text style={styles.muted}>· {expired ? 'Expired' : 'Waiting to join'}</Text>
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {!expired && (
+                    <>
+                      <SmallButton title="WhatsApp" label={`Send ${i.email} the link on WhatsApp`} onPress={() => void whatsApp(i)} />
+                      <SmallButton
+                        title={Platform.OS === 'web' ? 'Copy' : 'Share'}
+                        label={`Copy the invitation for ${i.email}`}
+                        onPress={() => void shareLink(i)}
+                      />
+                    </>
+                  )}
+                  <SmallButton title="✕" label={`Cancel the invitation for ${i.email}`} danger onPress={() => void deleteInvite(i)} />
+                </View>
               </View>
-            </View>
-          );
-        })}
-      </Panel>
+            );
+          })}
+        </Panel>
+      )}
 
       <Panel>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -198,7 +205,7 @@ export default function FamilyScreen() {
         <Button title="Sign out" variant="danger" onPress={() => void signOut()} />
       </Panel>
 
-      {renaming && <RenameFamily current={family.title} onClose={() => setRenaming(false)} />}
+      {renaming && <RenameFamily family={family} onClose={() => setRenaming(false)} />}
       {addingStore && <AddStore onClose={() => setAddingStore(false)} />}
       {categoryForm && (
         <CategoryForm category={categoryForm === 'new' ? undefined : categoryForm} onClose={() => setCategoryForm(null)} />
@@ -207,10 +214,10 @@ export default function FamilyScreen() {
   );
 }
 
-function RenameFamily({ current, onClose }: { current: string; onClose: () => void }) {
+function RenameFamily({ family, onClose }: { family: Family; onClose: () => void }) {
   const { renameFamily } = useData();
   const { toast } = useFeedback();
-  const [name, setName] = useState(current);
+  const [name, setName] = useState(family.title);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -220,16 +227,16 @@ function RenameFamily({ current, onClose }: { current: string; onClose: () => vo
     setBusy(true);
     const ok = await renameFamily(name);
     setBusy(false);
-    if (!ok) return setError('Could not rename the family. Please try again.');
-    toast('Family renamed');
+    if (!ok) return setError('Could not save the name. Please try again.');
+    toast('Name saved');
     onClose();
   }
 
   return (
-    <Sheet title="Rename your family" onClose={onClose}>
+    <Sheet title={family.personal ? 'Rename your private list' : 'Rename your family'} onClose={onClose}>
       <Notice kind="error" text={error} />
       <Field
-        label="Family name"
+        label={family.personal ? 'List name' : 'Family name'}
         value={name}
         onChangeText={setName}
         autoCapitalize="words"
