@@ -10,6 +10,7 @@ The app name is defined in one place: `src/config.ts` (plus `name` in `app.json`
 - [x] Database schema with family-level security (`supabase/migrations/0001_init.sql`)
 - [x] Sign up, sign in, Google sign-in, forgot / reset password, sign out
 - [x] Weekly list, groceries, stores and history, synced live between family members
+- [x] Family categories, and a category (aisle) order for each store
 - [x] Family invites by link (copy or WhatsApp), members, leaving and removing
 - [ ] Invites sent by email automatically, guest mode
 - [ ] Landing page, feedback button, usage tracking
@@ -18,7 +19,7 @@ The app name is defined in one place: `src/config.ts` (plus `name` in `app.json`
 ## One-time setup
 
 ### 1. Create the database tables
-Supabase dashboard → **SQL Editor** → **New query** → paste the contents of `supabase/migrations/0001_init.sql` → **Run**.
+Supabase dashboard → **SQL Editor** → **New query** → paste the contents of `supabase/migrations/0001_init.sql` → **Run**. Then do the same with each later file in that folder, in number order.
 
 ### 2. Add your keys locally
 ```

@@ -4,17 +4,21 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { AppState } from 'react-native';
 import { useFeedback } from '../components/Feedback';
 import { STARTER_GROCERIES } from '../config';
+import { OTHER } from '../lib/categories';
 import { weekStart } from '../lib/dates';
 import { clearPendingInvite, readPendingInvite, savePendingInvite } from '../lib/invites';
 import { supabase } from '../lib/supabase';
-import type { Family, Invite, Member, Product, Store, Week, WeekItem } from '../lib/types';
+import type { Category, Family, Invite, Member, Product, Store, Week, WeekItem } from '../lib/types';
 import { useAuth } from './AuthProvider';
 
 const WEEKS_LOADED = 52;
+const STORE_COLUMNS = 'id, name, category_order';
 const ITEM_COLUMNS = 'id, week_id, product_id, name, store_name, category, done, created_at';
 
-type FamilyData = { stores: Store[]; products: Product[]; weeks: Week[]; members: Member[]; invites: Invite[] };
-const EMPTY: FamilyData = { stores: [], products: [], weeks: [], members: [], invites: [] };
+type FamilyData = {
+  categories: Category[]; stores: Store[]; products: Product[]; weeks: Week[]; members: Member[]; invites: Invite[];
+};
+const EMPTY: FamilyData = { categories: [], stores: [], products: [], weeks: [], members: [], invites: [] };
 
 type DataState = FamilyData & {
   userId: string;
@@ -34,7 +38,12 @@ type DataState = FamilyData & {
   toggleItem: (item: WeekItem) => Promise<void>;
   removeItem: (item: WeekItem) => Promise<void>;
   addProduct: (name: string, storeId: string, category: string) => Promise<boolean>;
+  updateProduct: (p: Product, name: string, storeId: string, category: string) => Promise<boolean>;
   deleteProduct: (p: Product) => Promise<void>;
+  addCategory: (name: string) => Promise<Category | null>;
+  renameCategory: (c: Category, name: string) => Promise<boolean>;
+  deleteCategory: (c: Category) => Promise<void>;
+  saveCategoryOrder: (s: Store, order: string[]) => Promise<boolean>;
   addStarterGroceries: () => Promise<void>;
   addStore: (name: string) => Promise<Store | null>;
   deleteStore: (s: Store) => Promise<void>;
@@ -77,8 +86,9 @@ async function loadFamilies(userId: string): Promise<Family[]> {
 }
 
 async function loadFamilyData(familyId: string): Promise<FamilyData> {
-  const [stores, products, weeks, members, invites] = await Promise.all([
-    supabase.from('stores').select('id, name').eq('family_id', familyId),
+  const [categories, stores, products, weeks, members, invites] = await Promise.all([
+    supabase.from('categories').select('id, name').eq('family_id', familyId),
+    supabase.from('stores').select(STORE_COLUMNS).eq('family_id', familyId),
     supabase.from('products').select('id, store_id, name, category').eq('family_id', familyId),
     supabase
       .from('weeks')
@@ -99,6 +109,7 @@ async function loadFamilyData(familyId: string): Promise<FamilyData> {
     await supabase.from('profiles').select('id, display_name').in('id', memberRows.map((m) => m.user_id)),
   ) as { id: string; display_name: string | null }[];
   return {
+    categories: byName(check(categories) as Category[]),
     stores: byName(check(stores) as Store[]),
     products: byName(check(products) as Product[]),
     weeks: check(weeks) as unknown as Week[],
@@ -249,6 +260,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
           patch((x) => ({ ...x, stores: x.stores.filter((s) => s.id !== id) }));
         } else if (p.table === 'products' && d.products.some((s) => s.id === id)) {
           patch((x) => ({ ...x, products: x.products.filter((s) => s.id !== id) }));
+        } else if (p.table === 'categories' && d.categories.some((c) => c.id === id)) {
+          patch((x) => ({ ...x, categories: x.categories.filter((c) => c.id !== id) }));
         } else if (p.table === 'weeks' && d.weeks.some((w) => w.id === id)) {
           patch((x) => ({ ...x, weeks: x.weeks.filter((w) => w.id !== id) }));
         }
@@ -268,6 +281,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
       if (p.table === 'stores')
         patch((x) => ({ ...x, stores: byName(upsertById(x.stores, p.new as unknown as Store)) }));
+      else if (p.table === 'categories')
+        patch((x) => ({ ...x, categories: byName(upsertById(x.categories, p.new as unknown as Category)) }));
       else if (p.table === 'products')
         patch((x) => ({ ...x, products: byName(upsertById(x.products, p.new as unknown as Product)) }));
       else void refresh();
@@ -417,7 +432,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
       return write(async () => {
         const store = check(
-          await supabase.from('stores').insert({ family_id: familyId, name: trimmed }).select('id, name').single(),
+          await supabase.from('stores').insert({ family_id: familyId, name: trimmed }).select(STORE_COLUMNS).single(),
         ) as Store;
         patch((d) => ({ ...d, stores: byName(upsertById(d.stores, store)) }));
         return store;
@@ -456,6 +471,106 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [familyId, patch, write],
   );
 
+  const updateProduct = useCallback(
+    async (p: Product, name: string, storeId: string, category: string) => {
+      const now = weekStart();
+      const upcoming = dataRef.current.weeks.filter((w) => w.week_start >= now).map((w) => w.id);
+      const product = { ...p, name: name.trim(), store_id: storeId, category };
+      const store_name = dataRef.current.stores.find((s) => s.id === storeId)!.name;
+      const copy = { name: product.name, store_name, category };
+      const ok = await write(async () => {
+        check(
+          await supabase.from('products').update({ name: product.name, store_id: storeId, category }).eq('id', p.id),
+        );
+        // Past weeks keep the item as it was bought.
+        if (upcoming.length)
+          check(await supabase.from('week_items').update(copy).eq('product_id', p.id).in('week_id', upcoming));
+        patch((d) => ({
+          ...d,
+          products: byName(upsertById(d.products, product)),
+          weeks: d.weeks.map((w) =>
+            upcoming.includes(w.id)
+              ? { ...w, week_items: w.week_items.map((i) => (i.product_id === p.id ? { ...i, ...copy } : i)) }
+              : w,
+          ),
+        }));
+        return true;
+      });
+      return !!ok;
+    },
+    [patch, write],
+  );
+
+  const addCategory = useCallback(
+    async (name: string) =>
+      write(async () => {
+        const category = check(
+          await supabase.from('categories').insert({ family_id: familyId, name: name.trim() }).select('id, name').single(),
+        ) as Category;
+        patch((d) => ({ ...d, categories: byName(upsertById(d.categories, category)) }));
+        return category;
+      }),
+    [familyId, patch, write],
+  );
+
+  // Mirrors what the database functions do to every place a category name is used.
+  const replaceCategory = useCallback(
+    (d: FamilyData, from: string, to: string): FamilyData => ({
+      ...d,
+      products: d.products.map((p) => (p.category === from ? { ...p, category: to } : p)),
+      weeks: d.weeks.map((w) => ({
+        ...w,
+        week_items: w.week_items.map((i) => (i.category === from ? { ...i, category: to } : i)),
+      })),
+    }),
+    [],
+  );
+
+  const renameCategory = useCallback(
+    async (c: Category, name: string) => {
+      const next = name.trim();
+      const ok = await write(async () => {
+        check(await supabase.rpc('rename_category', { category_id: c.id, new_name: next }));
+        patch((d) => ({
+          ...replaceCategory(d, c.name, next),
+          categories: byName(d.categories.map((x) => (x.id === c.id ? { ...x, name: next } : x))),
+          stores: d.stores.map((s) => ({ ...s, category_order: s.category_order.map((n) => (n === c.name ? next : n)) })),
+        }));
+        return true;
+      });
+      return !!ok;
+    },
+    [patch, write, replaceCategory],
+  );
+
+  const deleteCategory = useCallback(
+    async (c: Category) => {
+      const ok = await write(async () => {
+        check(await supabase.rpc('delete_category', { category_id: c.id }));
+        patch((d) => ({
+          ...replaceCategory(d, c.name, OTHER),
+          categories: d.categories.filter((x) => x.id !== c.id),
+          stores: d.stores.map((s) => ({ ...s, category_order: s.category_order.filter((n) => n !== c.name) })),
+        }));
+        return true;
+      });
+      if (ok) toast('Category deleted');
+    },
+    [patch, write, replaceCategory, toast],
+  );
+
+  const saveCategoryOrder = useCallback(
+    async (s: Store, order: string[]) => {
+      const ok = await write(async () => {
+        check(await supabase.from('stores').update({ category_order: order }).eq('id', s.id));
+        patch((d) => ({ ...d, stores: d.stores.map((x) => (x.id === s.id ? { ...x, category_order: order } : x)) }));
+        return true;
+      });
+      return !!ok;
+    },
+    [patch, write],
+  );
+
   const deleteProduct = useCallback(
     async (p: Product) => {
       const now = weekStart();
@@ -491,7 +606,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             await supabase
               .from('stores')
               .insert(missing.map((g) => ({ family_id: familyId, name: g.store })))
-              .select('id, name'),
+              .select(STORE_COLUMNS),
           ) as Store[])
         : [];
       const stores = [...have, ...created];
@@ -567,12 +682,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const value = useMemo<DataState>(
     () => ({
       ...data, userId, loading, loadError, notice, dismissNotice, families, family, switchFamily, refresh: retry, date,
-      setDate, week, addToWeek, copyPreviousWeek, toggleItem, removeItem, addProduct, deleteProduct,
-      addStarterGroceries, addStore, deleteStore, createInvite, deleteInvite, removeMember,
+      setDate, week, addToWeek, copyPreviousWeek, toggleItem, removeItem, addProduct, updateProduct, deleteProduct,
+      addCategory, renameCategory, deleteCategory, saveCategoryOrder, addStarterGroceries, addStore, deleteStore, createInvite, deleteInvite, removeMember,
     }),
     [
       data, userId, loading, loadError, notice, dismissNotice, families, family, switchFamily, retry, date, week,
-      addToWeek, copyPreviousWeek, toggleItem, removeItem, addProduct, deleteProduct, addStarterGroceries, addStore,
+      addToWeek, copyPreviousWeek, toggleItem, removeItem, addProduct, updateProduct, deleteProduct, addCategory,
+      renameCategory, deleteCategory, saveCategoryOrder, addStarterGroceries, addStore,
       deleteStore, createInvite, deleteInvite, removeMember,
     ],
   );

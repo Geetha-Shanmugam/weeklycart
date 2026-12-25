@@ -1,10 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ArrangeAisles } from '../../components/ArrangeAisles';
 import { useFeedback } from '../../components/Feedback';
 import { Button, Chips, Field, Notice, Page, PageHead, Panel, Sheet, SmallButton } from '../../components/ui';
-import { CATEGORIES, colors } from '../../config';
+import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
+import { allCategories } from '../../lib/categories';
 import { formatDate, weekStart } from '../../lib/dates';
 import type { Product } from '../../lib/types';
 
@@ -16,6 +18,8 @@ export default function GroceriesScreen() {
   const [storeFilter, setStoreFilter] = useState('all');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [arranging, setArranging] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // A store or product may be deleted by someone else while it is filtered or selected.
@@ -54,6 +58,11 @@ export default function GroceriesScreen() {
     });
     if (ok) await deleteProduct(p);
   }
+
+  const closeForm = () => {
+    setAdding(false);
+    setEditing(null);
+  };
 
   return (
     <Page
@@ -107,7 +116,8 @@ export default function GroceriesScreen() {
                   <Text style={{ fontWeight: '700', color: colors.text }}>{store.name}</Text>
                   <Text style={styles.muted}>{storeProducts.length} saved {storeProducts.length === 1 ? 'product' : 'products'}</Text>
                 </View>
-                <View style={{ flexDirection: 'row', gap: 7 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                  <SmallButton title="↑↓ Arrange" label={`Arrange ${store.name}`} onPress={() => setArranging(true)} />
                   <SmallButton title="Select all" onPress={() => setMany(storeProducts.map((p) => p.id), true)} />
                   <SmallButton title="Deselect all" onPress={() => setMany(storeProducts.map((p) => p.id), false)} />
                 </View>
@@ -119,12 +129,16 @@ export default function GroceriesScreen() {
               const on = selected.has(p.id);
               return (
                 <View key={p.id} style={[styles.row, n > 0 && styles.divider]}>
-                  <View style={{ flex: 1 }}>
+                  <Pressable
+                    style={{ flex: 1 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${p.name}`}
+                    onPress={() => setEditing(p)}>
                     <Text style={{ fontSize: 15, color: colors.text }}>{p.name}</Text>
                     <Text style={styles.muted}>
-                      {stores.find((s) => s.id === p.store_id)?.name} · {p.category}
+                      {stores.find((s) => s.id === p.store_id)?.name} · {p.category} · <Text style={{ color: colors.green }}>Edit</Text>
                     </Text>
-                  </View>
+                  </Pressable>
                   <SmallButton
                     title={on ? '✓' : '＋'}
                     label={on ? `Deselect ${p.name}` : `Select ${p.name}`}
@@ -138,28 +152,37 @@ export default function GroceriesScreen() {
           </View>
         </>
       )}
-      {adding && (
-        <AddItem
+      {(adding || editing) && (
+        <ItemForm
+          product={editing ?? undefined}
           initialStore={store?.id}
-          onClose={() => setAdding(false)}
+          onClose={closeForm}
           onSaved={() => {
-            setAdding(false);
+            closeForm();
             toast('Grocery item saved');
           }}
         />
       )}
+      {arranging && store && <ArrangeAisles store={store} onClose={() => setArranging(false)} />}
     </Page>
   );
 }
 
 const NEW_STORE = 'new';
 
-function AddItem({ initialStore, onClose, onSaved }: { initialStore?: string; onClose: () => void; onSaved: () => void }) {
-  const { stores, products, addProduct, addStore } = useData();
-  const [name, setName] = useState('');
-  const [storeId, setStoreId] = useState(initialStore ?? stores[0]?.id ?? NEW_STORE);
+const NEW_CATEGORY = 'new category';
+
+type ItemFormProps = { product?: Product; initialStore?: string; onClose: () => void; onSaved: () => void };
+
+// Adds a grocery item, or edits `product`.
+function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
+  const { stores, products, categories, addProduct, updateProduct, addStore, addCategory } = useData();
+  const all = allCategories(categories);
+  const [name, setName] = useState(product?.name ?? '');
+  const [storeId, setStoreId] = useState(product?.store_id ?? initialStore ?? stores[0]?.id ?? NEW_STORE);
   const [newStore, setNewStore] = useState('');
-  const [category, setCategory] = useState(CATEGORIES[0]);
+  const [category, setCategory] = useState(product?.category ?? all[0]);
+  const [newCategory, setNewCategory] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -170,7 +193,11 @@ function AddItem({ initialStore, onClose, onSaved }: { initialStore?: string; on
     if (storeId === NEW_STORE && !newStore.trim()) return setError('Enter a store name.');
     if (storeId === NEW_STORE && stores.some((s) => s.name.toLowerCase() === newStore.trim().toLowerCase()))
       return setError('This store already exists. Pick it from the list.');
-    if (products.some((p) => p.store_id === storeId && p.name.toLowerCase() === n.toLowerCase()))
+    const wanted = newCategory.trim();
+    if (category === NEW_CATEGORY && !wanted) return setError('Enter a category name.');
+    if (category === NEW_CATEGORY && all.some((c) => c.toLowerCase() === wanted.toLowerCase()))
+      return setError('This category already exists. Pick it from the list.');
+    if (products.some((p) => p.id !== product?.id && p.store_id === storeId && p.name.toLowerCase() === n.toLowerCase()))
       return setError('That item is already saved for this store.');
     setBusy(true);
     let id = storeId;
@@ -183,16 +210,26 @@ function AddItem({ initialStore, onClose, onSaved }: { initialStore?: string; on
       id = created.id;
       setStoreId(id); // a retry must not create the store twice
     }
-    const ok = await addProduct(n, id, category);
+    let cat = category;
+    if (cat === NEW_CATEGORY) {
+      const created = await addCategory(wanted);
+      if (!created) {
+        setBusy(false);
+        return setError('Could not save. Please try again.');
+      }
+      cat = created.name;
+      setCategory(cat);
+    }
+    const ok = product ? await updateProduct(product, n, id, cat) : await addProduct(n, id, cat);
     setBusy(false);
     if (ok) onSaved();
     else setError('Could not save. Please try again.');
   }
 
   return (
-    <Sheet title="Add a grocery item" onClose={onClose}>
+    <Sheet title={product ? `Edit ${product.name}` : 'Add a grocery item'} onClose={onClose}>
       <Notice kind="error" text={error} />
-      <Field label="Item name" value={name} onChangeText={setName} autoCapitalize="sentences" placeholder="e.g. Bananas" autoFocus />
+      <Field label="Item name" value={name} onChangeText={setName} autoCapitalize="sentences" placeholder="e.g. Bananas" autoFocus={!product} />
       <Text style={styles.label}>Store</Text>
       <Chips
         wrap
@@ -204,7 +241,22 @@ function AddItem({ initialStore, onClose, onSaved }: { initialStore?: string; on
         <Field label="New store name" value={newStore} onChangeText={setNewStore} autoCapitalize="words" placeholder="e.g. Walmart" />
       )}
       <Text style={styles.label}>Category</Text>
-      <Chips wrap options={CATEGORIES.map((c) => ({ value: c, label: c }))} value={category} onChange={setCategory} />
+      <Chips
+        wrap
+        options={[...all.map((c) => ({ value: c, label: c })), { value: NEW_CATEGORY, label: '＋ New category' }]}
+        value={category}
+        onChange={setCategory}
+      />
+      {category === NEW_CATEGORY && (
+        <Field
+          label="New category name"
+          value={newCategory}
+          onChangeText={setNewCategory}
+          autoCapitalize="sentences"
+          maxLength={40}
+          placeholder="e.g. Snacks"
+        />
+      )}
       <Button title="Save" onPress={() => void save()} loading={busy} />
       <View style={{ height: 6 }} />
       <Button title="Cancel" variant="light" onPress={onClose} />
