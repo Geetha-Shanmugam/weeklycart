@@ -96,7 +96,7 @@ async function loadFamilies(userId: string): Promise<Family[]> {
   return rows.map(({ role, families: f }) => {
     const ownerId = owners.find((o) => o.family_id === f.id)?.user_id;
     const owner = profiles.find((p) => p.id === ownerId)?.display_name?.trim();
-    const ownerTitle = owner && (f.personal ? owner : `${owner.split(/\s+/)[0]}'s family`);
+    const ownerTitle = owner && (f.personal ? owner : `${owner} Home`);
     const title = f.name === DEFAULT_FAMILY_NAME && ownerTitle ? ownerTitle : f.name;
     return { ...f, title, role };
   });
