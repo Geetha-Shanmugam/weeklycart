@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Brand, Button, Card, Field, LinkText, Notice, Screen } from '../../components/ui';
 import { colors, DEFAULT_FAMILY_NAME } from '../../config';
 import { useAuth } from '../../context/AuthProvider';
+import { readPendingInvite } from '../../lib/invites';
 
 export default function SignUp() {
   const router = useRouter();
@@ -15,6 +16,11 @@ export default function SignUp() {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [invited, setInvited] = useState(false);
+
+  useEffect(() => {
+    void readPendingInvite().then((t) => setInvited(!!t));
+  }, []);
   const [info, setInfo] = useState('');
 
   async function submit() {
@@ -50,6 +56,10 @@ export default function SignUp() {
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 4, marginBottom: 18 }}>
           Set up your family's shopping space in a minute.
         </Text>
+        <Notice
+          kind="info"
+          text={invited ? "You've been invited to a family. Use the email address the invitation was sent to." : ''}
+        />
         <Notice kind="error" text={error} />
         <Notice kind="info" text={info} />
         <Field label="Your name" value={name} onChangeText={setName} autoCapitalize="words" autoComplete="name" />

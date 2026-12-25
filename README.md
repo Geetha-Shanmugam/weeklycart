@@ -9,8 +9,9 @@ The app name is defined in one place: `src/config.ts` (plus `name` in `app.json`
 - [x] Project setup, theme, shared components
 - [x] Database schema with family-level security (`supabase/migrations/0001_init.sql`)
 - [x] Sign up, sign in, Google sign-in, forgot / reset password, sign out
-- [ ] Weekly list, groceries, stores, history (port from the HTML prototype)
-- [ ] Family invites by email, guest mode, WhatsApp share link
+- [x] Weekly list, groceries, stores and history, synced live between family members
+- [x] Family invites by link (copy or WhatsApp), members, leaving and removing
+- [ ] Invites sent by email automatically, guest mode
 - [ ] Landing page, feedback button, usage tracking
 - [ ] iPhone and Android builds (needs Apple / Google developer accounts)
 
@@ -53,8 +54,9 @@ For a phone: install **Expo Go**, run `npx expo start`, and scan the QR code.
 ```
 src/app/            screens (Expo Router). (auth) = signed out, (app) = signed in
 src/context/        AuthProvider (session, sign in/up, Google, reset, sign out)
+                    DataProvider (family data, live sync, every read and write)
 src/components/     shared UI
 src/lib/supabase.ts Supabase client
-src/config.ts       app name, tagline, colours
+src/config.ts       app name, tagline, colours, week start day, starter groceries
 supabase/migrations database schema + security rules
 ```

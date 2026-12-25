@@ -1,6 +1,109 @@
-import { Stack } from 'expo-router';
+import { Tabs } from 'expo-router/tabs';
+import { ActivityIndicator, ColorValue, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Brand, Button, LinkText, Notice } from '../../components/ui';
 import { colors } from '../../config';
+import { DataProvider, useData } from '../../context/DataProvider';
+
+function Header() {
+  const { family } = useData();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.bar, { paddingTop: insets.top + 12 }]}>
+      <View style={styles.barInner}>
+        <Brand size={21} />
+        {family && (
+          <Text style={styles.badge} numberOfLines={1}>
+            ◉ {family.name}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
+const icon = (glyph: string) =>
+  function TabIcon({ color }: { color: ColorValue }) {
+    return <Text style={{ fontSize: 19, lineHeight: 24, color }}>{glyph}</Text>;
+  };
+
+function AppTabs() {
+  const insets = useSafeAreaInsets();
+  const { loading, loadError, refresh, family, notice, dismissNotice } = useData();
+  if (loading || !family) {
+    return (
+      <View style={styles.center}>
+        {loading ? (
+          <ActivityIndicator color={colors.green} />
+        ) : (
+          <View style={{ width: '100%', maxWidth: 360 }}>
+            <Notice kind="error" text={loadError || 'You are not in a family right now. Ask a family member for an invite link.'} />
+            <Button title="Try again" onPress={() => void refresh()} />
+          </View>
+        )}
+      </View>
+    );
+  }
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <Header />
+      {(!!loadError || !!notice) && (
+        <View style={styles.banner}>
+          <Notice kind="error" text={loadError || notice} />
+          {loadError ? (
+            <LinkText onPress={() => void refresh()}>Try again</LinkText>
+          ) : (
+            <LinkText onPress={dismissNotice}>Dismiss</LinkText>
+          )}
+        </View>
+      )}
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: colors.green,
+          tabBarInactiveTintColor: colors.muted,
+          tabBarLabelPosition: 'below-icon',
+          tabBarStyle: { backgroundColor: '#fff', borderTopColor: '#e8ece4', height: 62 + insets.bottom, paddingTop: 4 },
+          sceneStyle: { backgroundColor: colors.bg },
+        }}>
+        <Tabs.Screen name="index" options={{ title: 'This week', tabBarIcon: icon('☷') }} />
+        <Tabs.Screen name="groceries" options={{ title: 'Groceries', tabBarIcon: icon('＋') }} />
+        <Tabs.Screen name="history" options={{ title: 'History', tabBarIcon: icon('◷') }} />
+        <Tabs.Screen name="family" options={{ title: 'Family', tabBarIcon: icon('♧') }} />
+      </Tabs>
+    </View>
+  );
+}
 
 export default function AppLayout() {
-  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
+  return (
+    <DataProvider>
+      <AppTabs />
+    </DataProvider>
+  );
 }
+
+const styles = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20, backgroundColor: colors.bg },
+  bar: { backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e7eae2', paddingBottom: 12, paddingHorizontal: 18 },
+  barInner: {
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  badge: {
+    flexShrink: 1,
+    fontSize: 12,
+    color: '#4c6e52',
+    backgroundColor: '#eef3e9',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 22,
+    overflow: 'hidden',
+  },
+  banner: { width: '100%', maxWidth: 656, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 12 },
+});
