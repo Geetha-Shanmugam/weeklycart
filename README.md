@@ -11,6 +11,7 @@ The app name is defined in one place: `src/config.ts` (plus `name` in `app.json`
 - [x] Sign up, sign in, Google sign-in, forgot / reset password, sign out
 - [x] Weekly list, groceries, stores and history, synced live between family members
 - [x] Family categories, and a category (aisle) order for each store
+- [x] A private list for everyone who shares a family
 - [x] Family invites by link (copy or WhatsApp), members, leaving and removing
 - [ ] Invites sent by email automatically, guest mode
 - [ ] Landing page, feedback button, usage tracking
