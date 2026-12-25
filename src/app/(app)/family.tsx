@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Linking, Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { useFeedback } from '../../components/Feedback';
 import { Button, Chips, Field, Notice, Page, PageHead, Panel, Sheet, SmallButton } from '../../components/ui';
-import { colors } from '../../config';
+import { CATEGORIES, colors } from '../../config';
 import { useAuth } from '../../context/AuthProvider';
 import { useData } from '../../context/DataProvider';
 import { inviteMessage } from '../../lib/invites';
-import type { Invite, Member, Store } from '../../lib/types';
+import { allCategories } from '../../lib/categories';
+import type { Category, Invite, Member, Store } from '../../lib/types';
 
 const countLabel = (n: number) => `${n} ${n === 1 ? 'product' : 'products'}`;
 
@@ -15,12 +16,13 @@ export default function FamilyScreen() {
   const { toast, confirm } = useFeedback();
   const {
     userId, family, families, switchFamily, members, invites, stores, products, createInvite, deleteInvite, removeMember,
-    deleteStore,
+    deleteStore, categories, deleteCategory,
   } = useData();
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [addingStore, setAddingStore] = useState(false);
+  const [categoryForm, setCategoryForm] = useState<Category | 'new' | null>(null);
   if (!family) return null;
 
   async function invite() {
@@ -70,6 +72,15 @@ export default function FamilyScreen() {
     if (count) return toast(`Delete the ${countLabel(count)} in ${s.name} first`);
     if (await confirm({ title: `Delete ${s.name}?`, message: 'Past shopping history is kept.', action: 'Delete' }))
       await deleteStore(s);
+  }
+
+  async function removeCategory(c: Category) {
+    const ok = await confirm({
+      title: `Delete ${c.name}?`,
+      message: 'Items in this category move to "Other". No items are deleted.',
+      action: 'Delete',
+    });
+    if (ok) await deleteCategory(c);
   }
 
   return (
@@ -158,12 +169,33 @@ export default function FamilyScreen() {
       </Panel>
 
       <Panel>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={styles.title}>My categories</Text>
+          <SmallButton title="＋ Add category" onPress={() => setCategoryForm('new')} />
+        </View>
+        {categories.map((c) => (
+          <View key={c.id} style={styles.row}>
+            <Text style={styles.rowText}>
+              {c.name}{' '}
+              <Text style={styles.muted}>· {countLabel(products.filter((p) => p.category === c.name).length)}</Text>
+            </Text>
+            <SmallButton title="Rename" label={`Rename category ${c.name}`} onPress={() => setCategoryForm(c)} />
+            <SmallButton title="Delete" label={`Delete category ${c.name}`} danger onPress={() => void removeCategory(c)} />
+          </View>
+        ))}
+        <Text style={[styles.muted, { marginTop: 10 }]}>Always available: {CATEGORIES.join(', ')}</Text>
+      </Panel>
+
+      <Panel>
         <Text style={styles.title}>Account</Text>
         <Text style={[styles.muted, { marginBottom: 12 }]}>{session?.user.email}</Text>
         <Button title="Sign out" variant="danger" onPress={() => void signOut()} />
       </Panel>
 
       {addingStore && <AddStore onClose={() => setAddingStore(false)} />}
+      {categoryForm && (
+        <CategoryForm category={categoryForm === 'new' ? undefined : categoryForm} onClose={() => setCategoryForm(null)} />
+      )}
     </Page>
   );
 }
@@ -201,6 +233,48 @@ function AddStore({ onClose }: { onClose: () => void }) {
         onSubmitEditing={() => void save()}
       />
       <Button title="Add store" onPress={() => void save()} loading={busy} disabled={!name.trim()} />
+      <View style={{ height: 6 }} />
+      <Button title="Cancel" variant="light" onPress={onClose} />
+    </Sheet>
+  );
+}
+
+// Adds a category, or renames `category`.
+function CategoryForm({ category, onClose }: { category?: Category; onClose: () => void }) {
+  const { categories, addCategory, renameCategory } = useData();
+  const { toast } = useFeedback();
+  const [name, setName] = useState(category?.name ?? '');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setError('');
+    const n = name.trim();
+    if (!n) return;
+    const others = allCategories(categories.filter((c) => c.id !== category?.id));
+    if (others.some((c) => c.toLowerCase() === n.toLowerCase())) return setError('This category already exists.');
+    setBusy(true);
+    const ok = category ? await renameCategory(category, n) : await addCategory(n);
+    setBusy(false);
+    if (!ok) return setError('Could not save the category. Please try again.');
+    toast(category ? 'Category renamed' : 'Category added');
+    onClose();
+  }
+
+  return (
+    <Sheet title={category ? `Rename ${category.name}` : 'Add a category'} onClose={onClose}>
+      <Notice kind="error" text={error} />
+      <Field
+        label="Category name"
+        value={name}
+        onChangeText={setName}
+        autoCapitalize="sentences"
+        maxLength={40}
+        placeholder="e.g. Snacks"
+        autoFocus
+        onSubmitEditing={() => void save()}
+      />
+      <Button title="Save category" onPress={() => void save()} loading={busy} disabled={!name.trim()} />
       <View style={{ height: 6 }} />
       <Button title="Cancel" variant="light" onPress={onClose} />
     </Sheet>

@@ -1,5 +1,6 @@
 export type Family = { id: string; name: string; role: 'owner' | 'member' };
-export type Store = { id: string; name: string };
+export type Store = { id: string; name: string; category_order: string[] };
+export type Category = { id: string; name: string };
 export type Product = { id: string; store_id: string; name: string; category: string };
 export type WeekItem = {
   id: string;

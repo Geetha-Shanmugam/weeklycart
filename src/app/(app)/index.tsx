@@ -1,15 +1,20 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ArrangeAisles } from '../../components/ArrangeAisles';
 import { Button, LinkText, Page, PageHead, Panel, SmallButton } from '../../components/ui';
 import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
+import { allCategories, sortCategories } from '../../lib/categories';
 import { addDays, formatDate, weekStart, weekTitle } from '../../lib/dates';
 
 export default function WeekScreen() {
   const router = useRouter();
-  const { date, setDate, week, stores, copyPreviousWeek, toggleItem, removeItem } = useData();
+  const { date, setDate, week, stores, categories, copyPreviousWeek, toggleItem, removeItem } = useData();
   const [copying, setCopying] = useState(false);
+  const [arranging, setArranging] = useState<string | null>(null);
+  const arrangingStore = stores.find((s) => s.id === arranging);
+  const all = allCategories(categories);
 
   const items = [...(week?.week_items ?? [])].sort(
     (a, b) => a.created_at.localeCompare(b.created_at) || a.name.localeCompare(b.name),
@@ -52,32 +57,48 @@ export default function WeekScreen() {
         </View>
       )}
 
-      {storeNames.map((store) => {
-        const rows = items.filter((i) => i.store_name === store);
+      {storeNames.map((name) => {
+        const rows = items.filter((i) => i.store_name === name);
         if (!rows.length) return null;
+        // The store itself is missing when it was deleted after this list was made.
+        const store = stores.find((s) => s.name === name);
+        const groups = sortCategories(rows.map((i) => i.category), store?.category_order ?? [], all);
         return (
-          <View key={store} style={{ marginBottom: 18 }}>
+          <View key={name} style={{ marginBottom: 18 }}>
             <View style={styles.storeHead}>
-              <Text style={styles.storeName}>▣ {store}</Text>
-              <Text style={styles.muted}>
-                {rows.filter((i) => i.done).length}/{rows.length} purchased
-              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.storeName}>▣ {name}</Text>
+                <Text style={styles.muted}>
+                  {rows.filter((i) => i.done).length}/{rows.length} purchased
+                </Text>
+              </View>
+              {store && <SmallButton title="↑↓ Arrange" label={`Arrange ${name}`} onPress={() => setArranging(store.id)} />}
             </View>
             <View style={styles.list}>
-              {rows.map((i, n) => (
-                <View key={i.id} style={[styles.row, n > 0 && styles.divider]}>
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={i.name}
-                    accessibilityState={{ checked: i.done }}
-                    aria-checked={i.done}
-                    onPress={() => void toggleItem(i)}
-                    style={styles.rowMain}>
-                    <View style={[styles.box, i.done && styles.boxOn]}>{i.done && <Text style={styles.tick}>✓</Text>}</View>
-                    <Text style={[styles.name, i.done && styles.nameDone]}>{i.name}</Text>
-                    <Text style={styles.tag}>{i.category}</Text>
-                  </Pressable>
-                  <SmallButton title="✕" label={`Remove ${i.name} from this list`} danger onPress={() => void removeItem(i)} />
+              {groups.map((category) => (
+                <View key={category}>
+                  <Text accessibilityRole="header" style={styles.category}>
+                    {category}
+                  </Text>
+                  {rows
+                    .filter((i) => i.category === category)
+                    .map((i) => (
+                      <View key={i.id} style={styles.row}>
+                        <Pressable
+                          accessibilityRole="checkbox"
+                          accessibilityLabel={i.name}
+                          accessibilityState={{ checked: i.done }}
+                          aria-checked={i.done}
+                          onPress={() => void toggleItem(i)}
+                          style={styles.rowMain}>
+                          <View style={[styles.box, i.done && styles.boxOn]}>
+                            {i.done && <Text style={styles.tick}>✓</Text>}
+                          </View>
+                          <Text style={[styles.name, i.done && styles.nameDone]}>{i.name}</Text>
+                        </Pressable>
+                        <SmallButton title="✕" label={`Remove ${i.name} from this list`} danger onPress={() => void removeItem(i)} />
+                      </View>
+                    ))}
                 </View>
               ))}
             </View>
@@ -92,6 +113,7 @@ export default function WeekScreen() {
           <Button title="Browse groceries" onPress={() => router.navigate('/groceries')} />
         </Panel>
       )}
+      {arrangingStore && <ArrangeAisles store={arrangingStore} onClose={() => setArranging(null)} />}
     </Page>
   );
 }
@@ -104,9 +126,8 @@ const styles = StyleSheet.create({
   storeHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   storeName: { fontSize: 14, fontWeight: '700', color: colors.text },
   list: { backgroundColor: '#fff', borderRadius: 12, overflow: 'hidden' },
-  row: { flexDirection: 'row', alignItems: 'center', paddingRight: 12 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingRight: 12, borderTopWidth: 1, borderTopColor: '#eff1ec' },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13 },
-  divider: { borderTopWidth: 1, borderTopColor: '#eff1ec' },
   box: {
     width: 22,
     height: 22,
@@ -120,6 +141,13 @@ const styles = StyleSheet.create({
   tick: { color: '#fff', fontWeight: '800', fontSize: 13 },
   name: { flex: 1, fontSize: 15, color: colors.text },
   nameDone: { textDecorationLine: 'line-through', color: '#9aa49a' },
-  tag: { fontSize: 10, color: '#75836f', backgroundColor: '#f2f5ef', paddingVertical: 5, paddingHorizontal: 8, borderRadius: 20, overflow: 'hidden' },
+  category: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#5f7a62',
+    backgroundColor: '#f2f5ef',
+    paddingVertical: 6,
+    paddingHorizontal: 13,
+  },
   emptyTitle: { fontSize: 17, fontWeight: '800', color: colors.text, textAlign: 'center', marginBottom: 6 },
 });
