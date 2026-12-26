@@ -6,13 +6,16 @@ import { Button, LinkText, Page, PageHead, Panel, SmallButton } from '../../comp
 import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
 import { allCategories, sortCategories } from '../../lib/categories';
-import { addDays, formatDate, weekStart, weekTitle } from '../../lib/dates';
+import { addDays, formatDate, formatDay, weekStart, weekTitle } from '../../lib/dates';
+import { weekTrips, type Trip } from '../../lib/trips';
 
 export default function WeekScreen() {
   const router = useRouter();
-  const { date, setDate, week, stores, categories, copyPreviousWeek, toggleItem, removeItem } = useData();
+  const { date, setDate, week, stores, categories, copyPreviousWeek, toggleItem, removeItem, finishTrip, reopenTrip } =
+    useData();
   const [copying, setCopying] = useState(false);
   const [arranging, setArranging] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
   const arrangingStore = stores.find((s) => s.id === arranging);
   const all = allCategories(categories);
 
@@ -22,11 +25,18 @@ export default function WeekScreen() {
   const done = items.filter((i) => i.done).length;
   const storeNames = [...new Set([...stores.map((s) => s.name), ...items.map((i) => i.store_name)])];
   const thisWeek = weekStart();
+  const trips = weekTrips(items);
 
   async function copy() {
     setCopying(true);
     await copyPreviousWeek();
     setCopying(false);
+  }
+
+  async function finish(ticked: typeof items) {
+    setFinishing(true);
+    await finishTrip(ticked);
+    setFinishing(false);
   }
 
   return (
@@ -58,8 +68,11 @@ export default function WeekScreen() {
       )}
 
       {storeNames.map((name) => {
-        const rows = items.filter((i) => i.store_name === name);
-        if (!rows.length) return null;
+        const storeItems = items.filter((i) => i.store_name === name);
+        if (!storeItems.length) return null;
+        const rows = storeItems.filter((i) => !i.trip_at);
+        const ticked = rows.filter((i) => i.done);
+        const storeTrips = trips.filter((t) => t.store === name);
         // The store itself is missing when it was deleted after this list was made.
         const store = stores.find((s) => s.name === name);
         const groups = sortCategories(rows.map((i) => i.category), store?.category_order ?? [], all);
@@ -69,39 +82,57 @@ export default function WeekScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.storeName}>▣ {name}</Text>
                 <Text style={styles.muted}>
-                  {rows.filter((i) => i.done).length}/{rows.length} purchased
+                  {rows.length ? `${ticked.length}/${rows.length} purchased` : 'Nothing left to buy'}
                 </Text>
               </View>
               {store && <SmallButton title="↑↓ Arrange" label={`Arrange ${name}`} onPress={() => setArranging(store.id)} />}
             </View>
-            <View style={styles.list}>
-              {groups.map((category) => (
-                <View key={category}>
-                  <Text accessibilityRole="header" style={styles.category}>
-                    {category}
-                  </Text>
-                  {rows
-                    .filter((i) => i.category === category)
-                    .map((i) => (
-                      <View key={i.id} style={styles.row}>
-                        <Pressable
-                          accessibilityRole="checkbox"
-                          accessibilityLabel={i.name}
-                          accessibilityState={{ checked: i.done }}
-                          aria-checked={i.done}
-                          onPress={() => void toggleItem(i)}
-                          style={styles.rowMain}>
-                          <View style={[styles.box, i.done && styles.boxOn]}>
-                            {i.done && <Text style={styles.tick}>✓</Text>}
-                          </View>
-                          <Text style={[styles.name, i.done && styles.nameDone]}>{i.name}</Text>
-                        </Pressable>
-                        <SmallButton title="✕" label={`Remove ${i.name} from this list`} danger onPress={() => void removeItem(i)} />
-                      </View>
-                    ))}
-                </View>
-              ))}
-            </View>
+            {rows.length > 0 && (
+              <View style={styles.list}>
+                {groups.map((category) => (
+                  <View key={category}>
+                    <Text accessibilityRole="header" style={styles.category}>
+                      {category}
+                    </Text>
+                    {rows
+                      .filter((i) => i.category === category)
+                      .map((i) => (
+                        <View key={i.id} style={styles.row}>
+                          <Pressable
+                            accessibilityRole="checkbox"
+                            accessibilityLabel={i.name}
+                            accessibilityState={{ checked: i.done }}
+                            aria-checked={i.done}
+                            onPress={() => void toggleItem(i)}
+                            style={styles.rowMain}>
+                            <View style={[styles.box, i.done && styles.boxOn]}>
+                              {i.done && <Text style={styles.tick}>✓</Text>}
+                            </View>
+                            <Text style={[styles.name, i.done && styles.nameDone]}>{i.name}</Text>
+                          </Pressable>
+                          <SmallButton title="✕" label={`Remove ${i.name} from this list`} danger onPress={() => void removeItem(i)} />
+                        </View>
+                      ))}
+                  </View>
+                ))}
+              </View>
+            )}
+            {date === thisWeek && ticked.length > 0 && (
+              <View style={styles.finish}>
+                <Text style={[styles.muted, { flex: 1 }]}>
+                  Done shopping here? Bought items move to Trip {storeTrips.length + 1}.
+                </Text>
+                <SmallButton
+                  title="Finish trip"
+                  label={`Finish trip to ${name}`}
+                  disabled={finishing}
+                  onPress={() => void finish(ticked)}
+                />
+              </View>
+            )}
+            {storeTrips.map((t) => (
+              <TripRow key={t.key} trip={t} onReopen={date === thisWeek ? () => void reopenTrip(t) : undefined} />
+            ))}
           </View>
         );
       })}
@@ -118,7 +149,50 @@ export default function WeekScreen() {
   );
 }
 
+function TripRow({ trip, onReopen }: { trip: Trip; onReopen?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const count = `${trip.items.length} ${trip.items.length === 1 ? 'item' : 'items'}`;
+  return (
+    <View style={styles.trip}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${trip.store} trip ${trip.number}, ${count}`}
+        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
+        onPress={() => setOpen(!open)}
+        style={styles.tripHead}>
+        <Text style={styles.tripTitle}>
+          ✓ Trip {trip.number} · {formatDay(trip.at)}
+        </Text>
+        <Text style={styles.muted}>
+          {count} {open ? '▴' : '▾'}
+        </Text>
+      </Pressable>
+      {open && (
+        <View style={styles.tripBody}>
+          {trip.items.map((i) => (
+            <Text key={i.id} style={styles.tripItem}>
+              {i.name}
+            </Text>
+          ))}
+          {onReopen && (
+            <View style={{ alignSelf: 'flex-start', marginTop: 8 }}>
+              <SmallButton title="Reopen trip" label={`Reopen ${trip.store} trip ${trip.number}`} onPress={onReopen} />
+            </View>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  finish: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, paddingHorizontal: 4 },
+  trip: { backgroundColor: '#e9efe6', borderRadius: 12, marginTop: 8 },
+  tripHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 13 },
+  tripTitle: { fontSize: 13, fontWeight: '700', color: colors.text },
+  tripBody: { paddingHorizontal: 13, paddingBottom: 13 },
+  tripItem: { fontSize: 14, color: colors.text, paddingVertical: 4 },
   muted: { color: colors.muted, fontSize: 12, fontWeight: '400' },
   progress: { height: 6, backgroundColor: '#edf0e9', borderRadius: 8, marginTop: 10, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: '#72a777' },

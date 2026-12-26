@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Page, PageHead, Panel } from '../../components/ui';
 import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
-import { formatDate } from '../../lib/dates';
+import { formatDate, formatDay } from '../../lib/dates';
+import { weekTrips } from '../../lib/trips';
 
 export default function HistoryScreen() {
   const router = useRouter();
@@ -28,6 +29,11 @@ export default function HistoryScreen() {
               {w.week_items.length} {w.week_items.length === 1 ? 'item' : 'items'} · {w.week_items.filter((i) => i.done).length}{' '}
               purchased
             </Text>
+            {weekTrips(w.week_items).map((t) => (
+              <Text key={t.key} style={styles.muted}>
+                ✓ {t.store} · Trip {t.number} · {formatDay(t.at)} · {t.items.length} {t.items.length === 1 ? 'item' : 'items'}
+              </Text>
+            ))}
           </View>
           <Text style={{ fontWeight: '700', color: colors.text }}>→</Text>
         </Pressable>

@@ -27,6 +27,11 @@ export function formatDate(iso: string): string {
   return parse(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+// The day something happened, in the viewer's time zone, from a full timestamp.
+export function formatDay(timestamp: string): string {
+  return new Date(timestamp).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
 export function weekTitle(iso: string): string {
   const now = weekStart();
   if (iso === now) return "This week's list";
