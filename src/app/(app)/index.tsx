@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { AmountSheet } from '../../components/Amount';
+import { AmountButton, AmountSheet } from '../../components/Amount';
 import { ArrangeAisles } from '../../components/ArrangeAisles';
 import { Button, LinkText, Page, PageHead, Panel, SmallButton } from '../../components/ui';
 import { colors } from '../../config';
@@ -155,20 +155,6 @@ export default function WeekScreen() {
   );
 }
 
-function AmountButton({ item, onPress }: { item: WeekItem; onPress: () => void }) {
-  const amount = formatAmount(item);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={amount ? `Amount of ${item.name}: ${amount}` : `Set the amount of ${item.name}`}
-      onPress={onPress}
-      hitSlop={8}
-      style={styles.amount}>
-      <Text style={amount ? styles.amountText : styles.muted}>{amount || '＋ Amount'}</Text>
-    </Pressable>
-  );
-}
-
 function TripRow({ trip, onReopen }: { trip: Trip; onReopen?: () => void }) {
   const [open, setOpen] = useState(false);
   const count = `${trip.items.length} ${trip.items.length === 1 ? 'item' : 'items'}`;
@@ -192,7 +178,7 @@ function TripRow({ trip, onReopen }: { trip: Trip; onReopen?: () => void }) {
         <View style={styles.tripBody}>
           {trip.items.map((i) => (
             <Text key={i.id} style={styles.tripItem}>
-              {[i.name, formatAmount(i)].filter(Boolean).join('  ')}
+              {[i.name, formatAmount(i)].filter(Boolean).join(' · ')}
             </Text>
           ))}
           {onReopen && (
@@ -207,8 +193,6 @@ function TripRow({ trip, onReopen }: { trip: Trip; onReopen?: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  amount: { paddingVertical: 8, paddingHorizontal: 10 },
-  amountText: { fontSize: 14, fontWeight: '700', color: colors.text },
   finish: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, paddingHorizontal: 4 },
   trip: { backgroundColor: '#e9efe6', borderRadius: 12, marginTop: 8 },
   tripHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 13 },
