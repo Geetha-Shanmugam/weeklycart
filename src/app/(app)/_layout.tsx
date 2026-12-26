@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router/tabs';
 import { useState } from 'react';
 import { ActivityIndicator, ColorValue, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Icon, type IconName } from '../../components/Icon';
 import { Brand, Button, LinkText, Notice, Sheet } from '../../components/ui';
 import { colors } from '../../config';
 import { useAuth } from '../../context/AuthProvider';
@@ -52,9 +53,13 @@ function Header() {
   );
 }
 
-const icon = (glyph: string) =>
-  function TabIcon({ color }: { color: ColorValue }) {
-    return <Text style={{ fontSize: 19, lineHeight: 24, color }}>{glyph}</Text>;
+const icon = (name: IconName) =>
+  function TabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
+    return (
+      <View style={[styles.tabIcon, focused && { backgroundColor: colors.greenSoft }]}>
+        <Icon name={name} color={color} size={22} bold={focused} />
+      </View>
+    );
   };
 
 function AppTabs() {
@@ -97,15 +102,18 @@ function AppTabs() {
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.green,
-          tabBarInactiveTintColor: colors.muted,
+          tabBarInactiveTintColor: '#748076',
           tabBarLabelPosition: 'below-icon',
-          tabBarStyle: { backgroundColor: '#fff', borderTopColor: '#e8ece4', height: 62 + insets.bottom, paddingTop: 4, paddingHorizontal: tabInset },
+          tabBarLabelStyle: { fontSize: 11, fontWeight: '600', marginTop: 3 },
+          tabBarIconStyle: { width: 48, height: 28 },
+          tabBarStyle: { backgroundColor: '#fff', borderTopColor: '#e8ece4', height: 66 + insets.bottom, paddingTop: 6, paddingHorizontal: tabInset },
           sceneStyle: { backgroundColor: colors.bg },
         }}>
-        <Tabs.Screen name="index" options={{ title: 'This week', tabBarIcon: icon('☷') }} />
-        <Tabs.Screen name="groceries" options={{ title: 'Groceries', tabBarIcon: icon('＋') }} />
-        <Tabs.Screen name="history" options={{ title: 'History', tabBarIcon: icon('◷') }} />
-        <Tabs.Screen name="family" options={{ title: 'Family', tabBarIcon: icon('♧') }} />
+        <Tabs.Screen name="index" options={{ title: 'This week', tabBarIcon: icon('list') }} />
+        <Tabs.Screen name="groceries" options={{ title: 'Groceries', tabBarIcon: icon('basket') }} />
+        <Tabs.Screen name="insights" options={{ title: 'Insights', tabBarIcon: icon('chart') }} />
+        <Tabs.Screen name="history" options={{ title: 'History', tabBarIcon: icon('clock') }} />
+        <Tabs.Screen name="family" options={{ title: 'Family', tabBarIcon: icon('family') }} />
       </Tabs>
     </View>
   );
@@ -120,6 +128,7 @@ export default function AppLayout() {
 }
 
 const styles = StyleSheet.create({
+  tabIcon: { width: 48, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20, backgroundColor: colors.bg },
   bar: { backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e7eae2', paddingBottom: 12, paddingHorizontal: 18 },
   barInner: {

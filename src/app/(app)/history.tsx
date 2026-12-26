@@ -1,8 +1,6 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Insights } from '../../components/Insights';
-import { Chips, Page, PageHead, Panel } from '../../components/ui';
+import { Page, PageHead, Panel } from '../../components/ui';
 import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
 import { formatDate, formatDay } from '../../lib/dates';
@@ -11,24 +9,12 @@ import { weekTrips } from '../../lib/trips';
 export default function HistoryScreen() {
   const router = useRouter();
   const { weeks, setDate } = useData();
-  const [view, setView] = useState<'insights' | 'lists'>('insights');
   const used = weeks.filter((w) => w.week_items.length > 0);
 
   return (
     <Page>
       <PageHead title="Shopping history" subtitle="Your weeks, all in one place." />
-      {used.length > 0 && (
-        <Chips
-          options={[
-            { value: 'insights', label: 'Insights' },
-            { value: 'lists', label: 'Past lists' },
-          ]}
-          value={view}
-          onChange={setView}
-        />
-      )}
-      {used.length > 0 && view === 'insights' && <Insights />}
-      {view === 'lists' && used.map((w) => (
+      {used.map((w) => (
         <Pressable
           key={w.id}
           accessibilityRole="button"

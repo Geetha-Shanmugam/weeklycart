@@ -23,6 +23,10 @@ export function addDays(iso: string, days: number): string {
   return toISO(d);
 }
 
+export function weeksBetween(from: string, to: string): number {
+  return Math.round((parse(to).getTime() - parse(from).getTime()) / (7 * 24 * 60 * 60 * 1000));
+}
+
 export function formatDate(iso: string): string {
   return parse(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }

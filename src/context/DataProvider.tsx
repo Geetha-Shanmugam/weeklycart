@@ -13,7 +13,8 @@ import type { Trip } from '../lib/trips';
 import type { Category, Family, Invite, Member, Product, Store, Week, WeekItem } from '../lib/types';
 import { useAuth } from './AuthProvider';
 
-const WEEKS_LOADED = 52;
+// This year and last year, plus planned weeks, for the yearly insights.
+const WEEKS_LOADED = 110;
 const STORE_COLUMNS = 'id, name, category_order';
 const PRODUCT_COLUMNS = 'id, store_id, name, category, qty, unit';
 const ITEM_COLUMNS = 'id, week_id, product_id, name, store_name, category, qty, unit, done, trip_at, created_at';
@@ -37,7 +38,7 @@ type DataState = FamilyData & {
   date: string;
   setDate: (d: string) => void;
   week: Week | undefined;
-  addToWeek: (products: Product[]) => Promise<boolean>;
+  addToWeek: (products: Product[], weekStarting?: string) => Promise<boolean>;
   copyPreviousWeek: () => Promise<void>;
   toggleItem: (item: WeekItem) => Promise<void>;
   removeItem: (item: WeekItem) => Promise<void>;
@@ -367,11 +368,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const week = data.weeks.find((w) => w.week_start === date);
 
   const insertItems = useCallback(
-    async (items: Pick<WeekItem, 'product_id' | 'name' | 'store_name' | 'category' | 'qty' | 'unit'>[]) => {
+    async (items: Pick<WeekItem, 'product_id' | 'name' | 'store_name' | 'category' | 'qty' | 'unit'>[], weekStarting = date) => {
       const { id, week_start } = check(
         await supabase
           .from('weeks')
-          .upsert({ family_id: familyId, week_start: date }, { onConflict: 'family_id,week_start' })
+          .upsert({ family_id: familyId, week_start: weekStarting }, { onConflict: 'family_id,week_start' })
           .select('id, week_start')
           .single(),
       ) as { id: string; week_start: string };
@@ -402,9 +403,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
   );
 
   const addToWeek = useCallback(
-    async (products: Product[]) => {
+    async (products: Product[], weekStarting = date) => {
+      const target = dataRef.current.weeks.find((w) => w.week_start === weekStarting);
       // Items from a finished trip can be added again.
-      const open = week?.week_items.filter((i) => !i.trip_at) ?? [];
+      const open = target?.week_items.filter((i) => !i.trip_at) ?? [];
       const have = new Set(open.map((i) => i.product_id));
       const fresh = products.filter((p) => !have.has(p.id));
       if (!fresh.length) {
@@ -422,13 +424,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
             unit: p.unit,
             store_name: dataRef.current.stores.find((s) => s.id === p.store_id)?.name ?? 'Other',
           })),
+          weekStarting,
         );
         return true;
       });
       if (ok) toast(`${fresh.length} ${fresh.length === 1 ? 'item' : 'items'} added`);
       return !!ok;
     },
-    [week, write, insertItems, toast],
+    [date, write, insertItems, toast],
   );
 
   const copyPreviousWeek = useCallback(async () => {
