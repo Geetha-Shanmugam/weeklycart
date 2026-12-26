@@ -1,13 +1,16 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AmountSheet } from '../../components/Amount';
 import { ArrangeAisles } from '../../components/ArrangeAisles';
 import { Button, LinkText, Page, PageHead, Panel, SmallButton } from '../../components/ui';
 import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
+import { formatAmount } from '../../lib/amounts';
 import { allCategories, sortCategories } from '../../lib/categories';
 import { addDays, formatDate, formatDay, weekStart, weekTitle } from '../../lib/dates';
 import { weekTrips, type Trip } from '../../lib/trips';
+import type { WeekItem } from '../../lib/types';
 
 export default function WeekScreen() {
   const router = useRouter();
@@ -15,6 +18,7 @@ export default function WeekScreen() {
     useData();
   const [copying, setCopying] = useState(false);
   const [arranging, setArranging] = useState<string | null>(null);
+  const [sizing, setSizing] = useState<WeekItem | null>(null);
   const [finishing, setFinishing] = useState(false);
   const arrangingStore = stores.find((s) => s.id === arranging);
   const all = allCategories(categories);
@@ -110,6 +114,7 @@ export default function WeekScreen() {
                             </View>
                             <Text style={[styles.name, i.done && styles.nameDone]}>{i.name}</Text>
                           </Pressable>
+                          <AmountButton item={i} onPress={() => setSizing(i)} />
                           <SmallButton title="✕" label={`Remove ${i.name} from this list`} danger onPress={() => void removeItem(i)} />
                         </View>
                       ))}
@@ -144,8 +149,23 @@ export default function WeekScreen() {
           <Button title="Browse groceries" onPress={() => router.navigate('/groceries')} />
         </Panel>
       )}
+      {sizing && <AmountSheet item={sizing} onClose={() => setSizing(null)} />}
       {arrangingStore && <ArrangeAisles store={arrangingStore} onClose={() => setArranging(null)} />}
     </Page>
+  );
+}
+
+function AmountButton({ item, onPress }: { item: WeekItem; onPress: () => void }) {
+  const amount = formatAmount(item);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={amount ? `Amount of ${item.name}: ${amount}` : `Set the amount of ${item.name}`}
+      onPress={onPress}
+      hitSlop={8}
+      style={styles.amount}>
+      <Text style={amount ? styles.amountText : styles.muted}>{amount || '＋ Amount'}</Text>
+    </Pressable>
   );
 }
 
@@ -172,7 +192,7 @@ function TripRow({ trip, onReopen }: { trip: Trip; onReopen?: () => void }) {
         <View style={styles.tripBody}>
           {trip.items.map((i) => (
             <Text key={i.id} style={styles.tripItem}>
-              {i.name}
+              {[i.name, formatAmount(i)].filter(Boolean).join('  ')}
             </Text>
           ))}
           {onReopen && (
@@ -187,6 +207,8 @@ function TripRow({ trip, onReopen }: { trip: Trip; onReopen?: () => void }) {
 }
 
 const styles = StyleSheet.create({
+  amount: { paddingVertical: 8, paddingHorizontal: 10 },
+  amountText: { fontSize: 14, fontWeight: '700', color: colors.text },
   finish: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, paddingHorizontal: 4 },
   trip: { backgroundColor: '#e9efe6', borderRadius: 12, marginTop: 8 },
   tripHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 13 },

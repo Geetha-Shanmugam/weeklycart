@@ -1,11 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AMOUNT_ERROR, AmountFields } from '../../components/Amount';
 import { ArrangeAisles } from '../../components/ArrangeAisles';
 import { useFeedback } from '../../components/Feedback';
 import { Button, Chips, Field, Notice, Page, PageHead, Panel, Sheet, SmallButton } from '../../components/ui';
 import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
+import { formatAmount, parseAmount } from '../../lib/amounts';
 import { allCategories } from '../../lib/categories';
 import { findDuplicate } from '../../lib/duplicates';
 import { formatDate, weekStart } from '../../lib/dates';
@@ -137,7 +139,8 @@ export default function GroceriesScreen() {
                     onPress={() => setEditing(p)}>
                     <Text style={{ fontSize: 15, color: colors.text }}>{p.name}</Text>
                     <Text style={styles.muted}>
-                      {stores.find((s) => s.id === p.store_id)?.name} · {p.category} · <Text style={{ color: colors.green }}>Edit</Text>
+                      {[stores.find((s) => s.id === p.store_id)?.name, p.category, formatAmount(p)].filter(Boolean).join(' · ')} ·{' '}
+                      <Text style={{ color: colors.green }}>Edit</Text>
                     </Text>
                   </Pressable>
                   <SmallButton
@@ -184,6 +187,8 @@ function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
   const [newStore, setNewStore] = useState('');
   const [category, setCategory] = useState(product?.category ?? all[0]);
   const [newCategory, setNewCategory] = useState('');
+  const [qty, setQty] = useState(product?.qty ? String(product.qty) : '');
+  const [unit, setUnit] = useState(product?.unit ?? '');
   const [error, setError] = useState('');
   const [warning, setWarning] = useState('');
   const [busy, setBusy] = useState(false);
@@ -199,7 +204,9 @@ function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
     if (category === NEW_CATEGORY && !wanted) return setError('Enter a category name.');
     if (category === NEW_CATEGORY && all.some((c) => c.toLowerCase() === wanted.toLowerCase()))
       return setError('This category already exists. Pick it from the list.');
-    // Changing only the category of an existing item needs no check.
+    const amount = parseAmount(qty, unit);
+    if (!amount) return setError(AMOUNT_ERROR);
+    // Changing only the category or amount of an existing item needs no check.
     if (!product || product.name !== n || product.store_id !== storeId) {
       const found = findDuplicate(n, storeId, products.filter((p) => p.id !== product?.id));
       const where = stores.find((x) => x.id === found?.product.store_id)?.name ?? 'another store';
@@ -228,7 +235,7 @@ function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
       cat = created.name;
       setCategory(cat);
     }
-    const ok = product ? await updateProduct(product, n, id, cat) : await addProduct(n, id, cat);
+    const ok = product ? await updateProduct(product, n, id, cat, amount) : await addProduct(n, id, cat, amount);
     setBusy(false);
     if (ok) onSaved();
     else setError('Could not save. Please try again.');
@@ -271,6 +278,7 @@ function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
           placeholder="e.g. Snacks"
         />
       )}
+      <AmountFields label="Usual amount (optional)" qty={qty} unit={unit} onQty={setQty} onUnit={setUnit} />
       <Notice kind="info" text={error ? '' : warning} />
       <Button title={warning ? 'Save anyway' : 'Save'} onPress={() => void save()} loading={busy} />
       <View style={{ height: 6 }} />

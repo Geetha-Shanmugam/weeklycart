@@ -4,6 +4,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { AppState } from 'react-native';
 import { useFeedback } from '../components/Feedback';
 import { DEFAULT_FAMILY_NAME, STARTER_GROCERIES } from '../config';
+import { sameAmount, type Amount } from '../lib/amounts';
 import { OTHER } from '../lib/categories';
 import { weekStart } from '../lib/dates';
 import { clearPendingInvite, readPendingInvite, savePendingInvite } from '../lib/invites';
@@ -14,7 +15,8 @@ import { useAuth } from './AuthProvider';
 
 const WEEKS_LOADED = 52;
 const STORE_COLUMNS = 'id, name, category_order';
-const ITEM_COLUMNS = 'id, week_id, product_id, name, store_name, category, done, trip_at, created_at';
+const PRODUCT_COLUMNS = 'id, store_id, name, category, qty, unit';
+const ITEM_COLUMNS = 'id, week_id, product_id, name, store_name, category, qty, unit, done, trip_at, created_at';
 
 type FamilyData = {
   categories: Category[]; stores: Store[]; products: Product[]; weeks: Week[]; members: Member[]; invites: Invite[];
@@ -41,8 +43,9 @@ type DataState = FamilyData & {
   removeItem: (item: WeekItem) => Promise<void>;
   finishTrip: (items: WeekItem[]) => Promise<void>;
   reopenTrip: (trip: Trip) => Promise<void>;
-  addProduct: (name: string, storeId: string, category: string) => Promise<boolean>;
-  updateProduct: (p: Product, name: string, storeId: string, category: string) => Promise<boolean>;
+  setAmount: (item: WeekItem, amount: Amount) => Promise<void>;
+  addProduct: (name: string, storeId: string, category: string, amount: Amount) => Promise<boolean>;
+  updateProduct: (p: Product, name: string, storeId: string, category: string, amount: Amount) => Promise<boolean>;
   deleteProduct: (p: Product) => Promise<void>;
   addCategory: (name: string) => Promise<Category | null>;
   renameCategory: (c: Category, name: string) => Promise<boolean>;
@@ -109,7 +112,7 @@ async function loadFamilyData(familyId: string): Promise<FamilyData> {
   const [categories, stores, products, weeks, members, invites] = await Promise.all([
     supabase.from('categories').select('id, name').eq('family_id', familyId),
     supabase.from('stores').select(STORE_COLUMNS).eq('family_id', familyId),
-    supabase.from('products').select('id, store_id, name, category').eq('family_id', familyId),
+    supabase.from('products').select(PRODUCT_COLUMNS).eq('family_id', familyId),
     supabase
       .from('weeks')
       .select(`id, week_start, week_items(${ITEM_COLUMNS})`)
@@ -364,7 +367,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const week = data.weeks.find((w) => w.week_start === date);
 
   const insertItems = useCallback(
-    async (items: Pick<WeekItem, 'product_id' | 'name' | 'store_name' | 'category'>[]) => {
+    async (items: Pick<WeekItem, 'product_id' | 'name' | 'store_name' | 'category' | 'qty' | 'unit'>[]) => {
       const { id, week_start } = check(
         await supabase
           .from('weeks')
@@ -415,6 +418,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
             product_id: p.id,
             name: p.name,
             category: p.category,
+            qty: p.qty,
+            unit: p.unit,
             store_name: dataRef.current.stores.find((s) => s.id === p.store_id)?.name ?? 'Other',
           })),
         );
@@ -436,7 +441,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     );
     if (!fresh.length) return toast('Everything is already on this list');
     const ok = await write(async () => {
-      await insertItems(fresh.map(({ product_id, name, store_name, category }) => ({ product_id, name, store_name, category })));
+      await insertItems(
+        fresh.map(({ product_id, name, store_name, category, qty, unit }) => ({ product_id, name, store_name, category, qty, unit })),
+      );
       return true;
     });
     if (ok) toast('Previous list copied');
@@ -449,6 +456,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
       await write(async () => {
         const saved = check(
           await supabase.from('week_items').update({ done }).eq('id', item.id).is('trip_at', null).select('id'),
+        );
+        // Someone else just finished the trip or removed the item.
+        if (!saved.length) void refresh();
+      });
+    },
+    [patchItems, write, refresh],
+  );
+
+  const setAmount = useCallback(
+    async (item: WeekItem, amount: Amount) => {
+      patchItems((items) => items.map((i) => (i.id === item.id ? { ...i, ...amount } : i)));
+      await write(async () => {
+        const saved = check(
+          await supabase.from('week_items').update(amount).eq('id', item.id).is('trip_at', null).select('id'),
         );
         // Someone else just finished the trip or removed the item.
         if (!saved.length) void refresh();
@@ -539,13 +560,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
   );
 
   const addProduct = useCallback(
-    async (name: string, storeId: string, category: string) => {
+    async (name: string, storeId: string, category: string, amount: Amount) => {
       const ok = await write(async () => {
         const product = check(
           await supabase
             .from('products')
-            .insert({ family_id: familyId, store_id: storeId, name: name.trim(), category })
-            .select('id, store_id, name, category')
+            .insert({ family_id: familyId, store_id: storeId, name: name.trim(), category, ...amount })
+            .select(PRODUCT_COLUMNS)
             .single(),
         ) as Product;
         patch((d) => ({ ...d, products: byName(upsertById(d.products, product)) }));
@@ -557,27 +578,49 @@ export function DataProvider({ children }: { children: ReactNode }) {
   );
 
   const updateProduct = useCallback(
-    async (p: Product, name: string, storeId: string, category: string) => {
+    async (p: Product, name: string, storeId: string, category: string, amount: Amount) => {
       const now = weekStart();
       const upcoming = dataRef.current.weeks.filter((w) => w.week_start >= now).map((w) => w.id);
-      const product = { ...p, name: name.trim(), store_id: storeId, category };
+      const product = { ...p, name: name.trim(), store_id: storeId, category, ...amount };
       const store_name = dataRef.current.stores.find((s) => s.id === storeId)!.name;
       const copy = { name: product.name, store_name, category };
+      // A new usual amount also goes to items not bought yet, unless their amount was changed for that list.
+      const newAmount = !sameAmount(p, amount);
+      const takesAmount = (i: WeekItem) => newAmount && !i.done && sameAmount(i, p);
       const ok = await write(async () => {
         check(
-          await supabase.from('products').update({ name: product.name, store_id: storeId, category }).eq('id', p.id),
+          await supabase
+            .from('products')
+            .update({ name: product.name, store_id: storeId, category, ...amount })
+            .eq('id', p.id),
         );
         // Past weeks and finished trips keep the item as it was bought.
         if (upcoming.length)
           check(
             await supabase.from('week_items').update(copy).eq('product_id', p.id).in('week_id', upcoming).is('trip_at', null),
           );
+        if (upcoming.length && newAmount) {
+          const open = supabase
+            .from('week_items')
+            .update(amount)
+            .eq('product_id', p.id)
+            .in('week_id', upcoming)
+            .is('trip_at', null)
+            .eq('done', false)
+            .eq('unit', p.unit);
+          check(await (p.qty === null ? open.is('qty', null) : open.eq('qty', p.qty)));
+        }
         patch((d) => ({
           ...d,
           products: byName(upsertById(d.products, product)),
           weeks: d.weeks.map((w) =>
             upcoming.includes(w.id)
-              ? { ...w, week_items: w.week_items.map((i) => (i.product_id === p.id && !i.trip_at ? { ...i, ...copy } : i)) }
+              ? {
+                  ...w,
+                  week_items: w.week_items.map((i) =>
+                    i.product_id === p.id && !i.trip_at ? { ...i, ...copy, ...(takesAmount(i) ? amount : {}) } : i,
+                  ),
+                }
               : w,
           ),
         }));
@@ -704,7 +747,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return g.items.map(([name, category]) => ({ family_id: familyId, store_id: store.id, name, category }));
       });
       const products = check(
-        await supabase.from('products').insert(rows).select('id, store_id, name, category'),
+        await supabase.from('products').insert(rows).select(PRODUCT_COLUMNS),
       ) as Product[];
       patch((d) => ({
         ...d,
@@ -771,12 +814,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const value = useMemo<DataState>(
     () => ({
       ...data, userId, loading, loadError, notice, dismissNotice, families, family, switchFamily, renameFamily, refresh: retry, date,
-      setDate, week, addToWeek, copyPreviousWeek, toggleItem, removeItem, finishTrip, reopenTrip, addProduct, updateProduct, deleteProduct,
+      setDate, week, addToWeek, copyPreviousWeek, toggleItem, removeItem, finishTrip, reopenTrip, setAmount, addProduct, updateProduct, deleteProduct,
       addCategory, renameCategory, deleteCategory, saveCategoryOrder, addStarterGroceries, addStore, deleteStore, createInvite, deleteInvite, removeMember,
     }),
     [
       data, userId, loading, loadError, notice, dismissNotice, families, family, switchFamily, renameFamily, retry, date, week,
-      addToWeek, copyPreviousWeek, toggleItem, removeItem, finishTrip, reopenTrip, addProduct, updateProduct, deleteProduct, addCategory,
+      addToWeek, copyPreviousWeek, toggleItem, removeItem, finishTrip, reopenTrip, setAmount, addProduct, updateProduct, deleteProduct, addCategory,
       renameCategory, deleteCategory, saveCategoryOrder, addStarterGroceries, addStore,
       deleteStore, createInvite, deleteInvite, removeMember,
     ],
