@@ -1,12 +1,29 @@
 import { useRouter } from 'expo-router';
 import { Tabs } from 'expo-router/tabs';
+import { useState } from 'react';
 import { ActivityIndicator, ColorValue, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Brand, Button, LinkText, Notice } from '../../components/ui';
+import { Brand, Button, LinkText, Notice, Sheet } from '../../components/ui';
 import { colors } from '../../config';
+import { useAuth } from '../../context/AuthProvider';
 import { DataProvider, useData } from '../../context/DataProvider';
 
+function AccountMenu({ onClose }: { onClose: () => void }) {
+  const { session, signOut } = useAuth();
+  const { userId, members } = useData();
+  const name = members.find((m) => m.user_id === userId)?.display_name;
+  return (
+    <Sheet title={name ?? 'Account'} onClose={onClose}>
+      <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 16 }}>{session?.user.email}</Text>
+      <Button title="Sign out" variant="danger" onPress={() => void signOut()} />
+      <View style={{ height: 6 }} />
+      <Button title="Cancel" variant="light" onPress={onClose} />
+    </Sheet>
+  );
+}
+
 function Header() {
+  const [menu, setMenu] = useState(false);
   const { family, families } = useData();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -19,13 +36,17 @@ function Header() {
             accessibilityRole="button"
             accessibilityLabel={`${family.title}, change list`}
             onPress={() => router.navigate('/family')}
-            style={{ flexShrink: 1 }}>
+            style={{ flexShrink: 1, marginLeft: 'auto' }}>
             <Text style={styles.badge} numberOfLines={1}>
               ◉ {family.title}
               {families.length > 1 ? ' ▾' : ''}
             </Text>
           </Pressable>
         )}
+        <Pressable accessibilityRole="button" accessibilityLabel="Account" hitSlop={6} onPress={() => setMenu(true)} style={styles.menu}>
+          <Text style={{ color: '#4c6e52', fontSize: 16 }}>☰</Text>
+        </Pressable>
+        {menu && <AccountMenu onClose={() => setMenu(false)} />}
       </View>
     </View>
   );
@@ -37,6 +58,7 @@ const icon = (glyph: string) =>
   };
 
 function AppTabs() {
+  const { signOut } = useAuth();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   // On wide screens keep the tabs together under the content.
@@ -51,6 +73,8 @@ function AppTabs() {
           <View style={{ width: '100%', maxWidth: 360 }}>
             <Notice kind="error" text={loadError || 'You are not in a family right now. Ask a family member for an invite link.'} />
             <Button title="Try again" onPress={() => void refresh()} />
+            <View style={{ height: 6 }} />
+            <Button title="Sign out" variant="light" onPress={() => void signOut()} />
           </View>
         )}
       </View>
@@ -106,6 +130,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+  },
+  menu: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#eef3e9',
   },
   badge: {
     flexShrink: 1,

@@ -7,6 +7,7 @@ import { Button, Chips, Field, Notice, Page, PageHead, Panel, Sheet, SmallButton
 import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
 import { allCategories } from '../../lib/categories';
+import { findDuplicate } from '../../lib/duplicates';
 import { formatDate, weekStart } from '../../lib/dates';
 import type { Product } from '../../lib/types';
 
@@ -184,6 +185,7 @@ function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
   const [category, setCategory] = useState(product?.category ?? all[0]);
   const [newCategory, setNewCategory] = useState('');
   const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function save() {
@@ -197,8 +199,14 @@ function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
     if (category === NEW_CATEGORY && !wanted) return setError('Enter a category name.');
     if (category === NEW_CATEGORY && all.some((c) => c.toLowerCase() === wanted.toLowerCase()))
       return setError('This category already exists. Pick it from the list.');
-    if (products.some((p) => p.id !== product?.id && p.store_id === storeId && p.name.toLowerCase() === n.toLowerCase()))
-      return setError('That item is already saved for this store.');
+    // Changing only the category of an existing item needs no check.
+    if (!product || product.name !== n || product.store_id !== storeId) {
+      const found = findDuplicate(n, storeId, products.filter((p) => p.id !== product?.id));
+      const where = stores.find((x) => x.id === found?.product.store_id)?.name ?? 'another store';
+      if (found?.kind === 'same') return setError(`${found.product.name} is already saved for ${where}.`);
+      const question = found ? `You already have ${found.product.name} in ${where}. Save this one too?` : '';
+      if (question && question !== warning) return setWarning(question);
+    }
     setBusy(true);
     let id = storeId;
     if (id === NEW_STORE) {
@@ -229,13 +237,19 @@ function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
   return (
     <Sheet title={product ? `Edit ${product.name}` : 'Add a grocery item'} onClose={onClose}>
       <Notice kind="error" text={error} />
-      <Field label="Item name" value={name} onChangeText={setName} autoCapitalize="sentences" placeholder="e.g. Bananas" autoFocus={!product} />
+      <Field label="Item name" value={name} onChangeText={(t) => {
+          setName(t);
+          setWarning('');
+        }} autoCapitalize="sentences" placeholder="e.g. Bananas" autoFocus={!product} />
       <Text style={styles.label}>Store</Text>
       <Chips
         wrap
         options={[...stores.map((s) => ({ value: s.id, label: s.name })), { value: NEW_STORE, label: '＋ New store' }]}
         value={storeId}
-        onChange={setStoreId}
+        onChange={(id) => {
+          setStoreId(id);
+          setWarning('');
+        }}
       />
       {storeId === NEW_STORE && (
         <Field label="New store name" value={newStore} onChangeText={setNewStore} autoCapitalize="words" placeholder="e.g. Walmart" />
@@ -257,7 +271,8 @@ function ItemForm({ product, initialStore, onClose, onSaved }: ItemFormProps) {
           placeholder="e.g. Snacks"
         />
       )}
-      <Button title="Save" onPress={() => void save()} loading={busy} />
+      <Notice kind="info" text={error ? '' : warning} />
+      <Button title={warning ? 'Save anyway' : 'Save'} onPress={() => void save()} loading={busy} />
       <View style={{ height: 6 }} />
       <Button title="Cancel" variant="light" onPress={onClose} />
     </Sheet>
