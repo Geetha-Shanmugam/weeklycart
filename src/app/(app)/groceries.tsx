@@ -1,13 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AMOUNT_ERROR, AmountFields } from '../../components/Amount';
+import { AMOUNT_ERROR, AmountBadge, AmountFields } from '../../components/Amount';
 import { ArrangeAisles } from '../../components/ArrangeAisles';
 import { useFeedback } from '../../components/Feedback';
 import { Button, Chips, Field, Notice, Page, PageHead, Panel, Sheet, SmallButton } from '../../components/ui';
 import { colors } from '../../config';
 import { useData } from '../../context/DataProvider';
-import { formatAmount, parseAmount } from '../../lib/amounts';
+import { parseAmount } from '../../lib/amounts';
 import { allCategories } from '../../lib/categories';
 import { findDuplicate } from '../../lib/duplicates';
 import { formatDate, weekStart } from '../../lib/dates';
@@ -139,10 +139,10 @@ export default function GroceriesScreen() {
                     onPress={() => setEditing(p)}>
                     <Text style={{ fontSize: 15, color: colors.text }}>{p.name}</Text>
                     <Text style={styles.muted}>
-                      {[stores.find((s) => s.id === p.store_id)?.name, p.category, formatAmount(p)].filter(Boolean).join(' · ')} ·{' '}
-                      <Text style={{ color: colors.green }}>Edit</Text>
+                      {stores.find((s) => s.id === p.store_id)?.name} · {p.category} · <Text style={{ color: colors.green }}>Edit</Text>
                     </Text>
                   </Pressable>
+                  <AmountBadge amount={p} />
                   <SmallButton
                     title={on ? '✓' : '＋'}
                     label={on ? `Deselect ${p.name}` : `Select ${p.name}`}
