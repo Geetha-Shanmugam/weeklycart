@@ -12,6 +12,7 @@ export type WeekItem = {
   store_name: string;
   category: string;
   done: boolean;
+  trip_at: string | null; // set once the item belongs to a finished trip
   created_at: string;
 };
 export type Week = { id: string; week_start: string; week_items: WeekItem[] };
